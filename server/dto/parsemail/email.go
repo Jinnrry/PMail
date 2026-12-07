@@ -277,7 +277,22 @@ func NewEmailFromReader(to []string, r io.Reader, size int) *Email {
 	}
 
 	ret.Cc = buildUsers(m.Header.Values("Cc"))
-	ret.ReplyTo = buildUsers(m.Header.Values("ReplyTo"))
+	if values := m.Header.Values("Reply-To"); len(values) > 0 {
+		for _, value := range values {
+			addresses, err := mail.ParseAddressList(value)
+			if err != nil {
+				continue
+			}
+			for _, address := range addresses {
+				ret.ReplyTo = append(ret.ReplyTo, &User{
+					Name:         strictPolicy.Sanitize(address.Name),
+					EmailAddress: address.Address,
+				})
+			}
+		}
+	} else {
+		ret.ReplyTo = buildUsers(m.Header.Values("ReplyTo"))
+	}
 	ret.Sender = buildUser(m.Header.Get("Sender"))
 	if ret.Sender == nil {
 		ret.Sender = ret.From
@@ -636,6 +651,15 @@ func (e *Email) BuildBytes(ctx *context.Context, dkim bool) []byte {
 	h.SetAddressList("From", from)
 	h.SetAddressList("Sender", from)
 	h.SetAddressList("To", to)
+	var replyTo []*mail.Address
+	for _, user := range e.ReplyTo {
+		if user != nil && user.EmailAddress != "" {
+			replyTo = append(replyTo, &mail.Address{Name: user.Name, Address: user.EmailAddress})
+		}
+	}
+	if len(replyTo) > 0 {
+		h.SetAddressList("Reply-To", replyTo)
+	}
 	h.SetText("Subject", e.Subject)
 	if len(e.Cc) != 0 {
 		cc := []*mail.Address{}

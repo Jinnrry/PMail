@@ -110,6 +110,13 @@ func Send(ctx *context.Context, w http.ResponseWriter, req *http.Request) {
 		})
 	}
 
+	for _, replyTo := range reqData.ReplyTo {
+		e.ReplyTo = append(e.ReplyTo, &parsemail.User{
+			Name:         replyTo.Name,
+			EmailAddress: replyTo.Email,
+		})
+	}
+
 	for _, bcc := range reqData.Bcc {
 		e.Bcc = append(e.Bcc, &parsemail.User{
 			Name:         bcc.Name,
