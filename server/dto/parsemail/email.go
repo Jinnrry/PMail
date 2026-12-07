@@ -198,6 +198,18 @@ func (e *Email) BuildBcc2String() string {
 	return users2String(e.Bcc)
 }
 
+// ReplyToHeader formats the reply addresses for both outgoing and IMAP headers.
+func (e *Email) ReplyToHeader() string {
+	var addresses []string
+	for _, user := range e.ReplyTo {
+		if user != nil && user.EmailAddress != "" {
+			address := mail.Address{Name: user.Name, Address: user.EmailAddress}
+			addresses = append(addresses, address.String())
+		}
+	}
+	return strings.Join(addresses, ", ")
+}
+
 func NewEmailFromModel(d models.Email) *Email {
 
 	var To []*User
@@ -651,14 +663,8 @@ func (e *Email) BuildBytes(ctx *context.Context, dkim bool) []byte {
 	h.SetAddressList("From", from)
 	h.SetAddressList("Sender", from)
 	h.SetAddressList("To", to)
-	var replyTo []*mail.Address
-	for _, user := range e.ReplyTo {
-		if user != nil && user.EmailAddress != "" {
-			replyTo = append(replyTo, &mail.Address{Name: user.Name, Address: user.EmailAddress})
-		}
-	}
-	if len(replyTo) > 0 {
-		h.SetAddressList("Reply-To", replyTo)
+	if replyTo := e.ReplyToHeader(); replyTo != "" {
+		h.Set("Reply-To", replyTo)
 	}
 	h.SetText("Subject", e.Subject)
 	if len(e.Cc) != 0 {
