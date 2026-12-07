@@ -393,7 +393,7 @@ const pageChange = function (p) {
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: 500;
-  color: #222;
+  color: var(--pm-text-primary);
 }
 
 .mail-snippet {
@@ -402,7 +402,7 @@ const pageChange = function (p) {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: #999;
+  color: var(--pm-text-secondary);
 }
 
 .mail-meta {
