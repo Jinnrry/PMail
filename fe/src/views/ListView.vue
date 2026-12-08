@@ -364,6 +364,10 @@ const pageChange = function (p) {
   align-items: center;
 }
 
+.unread-dot {
+  display: flex;
+}
+
 .mail-row-content {
   display: flex;
   justify-content: space-between;
