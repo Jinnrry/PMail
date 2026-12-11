@@ -5,6 +5,12 @@
         <el-icon><Back /></el-icon>
       </el-button>
       <div class="action-buttons">
+        <el-button type="primary" plain class="reply-btn" @click="handleReply('reply')" v-if="canReply">
+          <el-icon><ChatLineRound /></el-icon> {{ lang.reply }}
+        </el-button>
+        <el-button plain class="reply-btn" @click="handleReply('replyAll')" v-if="canReplyAll">
+          <el-icon><ChatDotRound /></el-icon> {{ lang.reply_all }}
+        </el-button>
         <el-button plain @click="handleDelete">
           <el-icon><Delete /></el-icon>
         </el-button>
@@ -68,18 +74,21 @@
 </template>
 
 <script setup>
-import {ref} from 'vue'
+import {computed, ref} from 'vue'
 import {useRoute, useRouter} from 'vue-router'
-import {Document, Back, Delete, Download} from '@element-plus/icons-vue';
+import {Document, Back, Delete, Download, ChatLineRound, ChatDotRound} from '@element-plus/icons-vue';
 import {ElMessage, ElMessageBox} from 'element-plus';
 import lang from '../i18n/i18n';
 import {http} from "@/utils/axios";
 import useGroupStore from '../stores/group';
+import {useGlobalStatusStore} from '@/stores/useGlobalStatusStore';
+import {getReplyTargets} from '@/utils/reply';
 import MailBodyFrame from '../components/MailBodyFrame.vue';
 
 const route = useRoute()
 const router = useRouter()
 const groupStore = useGroupStore()
+const globalStatus = useGlobalStatusStore()
 const detailData = ref({
   attachments: []
 })
@@ -87,6 +96,9 @@ const detailData = ref({
 const tos = ref([])
 const ccs = ref([])
 const showCC = ref(false)
+const replyTargets = computed(() => getReplyTargets(detailData.value, globalStatus.userInfos))
+const canReply = computed(() => replyTargets.value.to.length > 0)
+const canReplyAll = computed(() => replyTargets.value.to.length > 0 && replyTargets.value.replyAllCc.length > 0)
 
 http.post("/api/email/detail", {id: parseInt(route.params.id)}).then(res => {
   detailData.value = res.data || {}
@@ -120,6 +132,18 @@ const formatDetailDate = (dateStr) => {
   return d.toLocaleString([], {
     year: 'numeric', month: 'short', day: 'numeric',
     hour: '2-digit', minute:'2-digit'
+  });
+}
+
+const handleReply = (mode) => {
+  const id = detailData.value.id || parseInt(route.params.id, 10);
+  if (!id) return;
+  router.push({
+    name: 'editer',
+    query: {
+      replyId: String(id),
+      mode
+    }
   });
 }
 
@@ -191,10 +215,22 @@ const handleDelete = () => {
   transform: translateY(-1px);
 }
 
+.action-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .action-buttons .el-button {
   border-radius: 12px;
   font-size: 16px;
+  margin-left: 0;
   transition: transform 0.2s var(--pm-ease-out);
+}
+
+.action-buttons .reply-btn {
+  font-size: 14px;
 }
 
 .action-buttons .el-button:hover {
