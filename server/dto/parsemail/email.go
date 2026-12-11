@@ -90,6 +90,43 @@ type Email struct {
 	Authentication *EmailAuthentication
 }
 
+// FormatMessageID normalizes a Message-ID value into RFC 5322 <id> form
+// and rejects whitespace, control characters, or embedded angle brackets.
+func FormatMessageID(raw string) string {
+	id := strings.TrimSpace(raw)
+	id = strings.TrimPrefix(id, "<")
+	id = strings.TrimSuffix(id, ">")
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return ""
+	}
+	for _, r := range id {
+		if r <= 0x20 || r == 0x7f || r == '<' || r == '>' {
+			return ""
+		}
+	}
+	return "<" + id + ">"
+}
+
+// FormatReferences normalizes a whitespace-separated list of Message-IDs,
+// removing invalid or duplicate entries while preserving order.
+func FormatReferences(raw string) string {
+	var formatted []string
+	seen := make(map[string]struct{})
+	for _, token := range strings.Fields(raw) {
+		id := FormatMessageID(token)
+		if id == "" {
+			continue
+		}
+		if _, exists := seen[id]; exists {
+			continue
+		}
+		seen[id] = struct{}{}
+		formatted = append(formatted, id)
+	}
+	return strings.Join(formatted, " ")
+}
+
 // GenerateMsgID creates an RFC-compliant Message-ID unique enough to avoid spam filters.
 // It must be called once at email creation time and the result persisted to DB.
 func GenerateMsgID(domain string) string {
@@ -646,6 +683,14 @@ func (e *Email) BuildBytes(ctx *context.Context, dkim bool) []byte {
 			})
 		}
 		h.SetAddressList("Cc", cc)
+	}
+	if e.Headers != nil {
+		if inReplyTo := FormatMessageID(e.Headers.Get("In-Reply-To")); inReplyTo != "" {
+			h.Set("In-Reply-To", inReplyTo)
+		}
+		if references := FormatReferences(e.Headers.Get("References")); references != "" {
+			h.Set("References", references)
+		}
 	}
 
 	// Create a new mail writer
