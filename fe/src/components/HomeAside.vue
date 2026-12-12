@@ -10,15 +10,20 @@
       <el-input
         v-model="searchQuery"
         :placeholder="lang.search"
-        prefix-icon="Search"
+        @keyup.enter="search"
+        @clear="search"
         clearable
         class="custom-search"
-      />
+      >
+        <template #prefix>
+          <el-button text circle :icon="Search" :aria-label="lang.search" @click="search" />
+        </template>
+      </el-input>
     </div>
     
     <div class="menu-container">
       <el-tree
-        :data="data"
+        :data="groupStore.tree"
         node-key="tag"
         :current-node-key="activeGroup"
         default-expand-all
@@ -45,29 +50,34 @@
 
 <script setup>
 import { useRouter } from "vue-router";
-import { ref, computed } from "vue";
+import { ref, computed, watch } from "vue";
 import useGroupStore from "../stores/group";
 import lang from "../i18n/i18n";
-import { http } from "@/utils/axios";
-import { Setting } from "@element-plus/icons-vue";
+import { Search, Setting } from "@element-plus/icons-vue";
 import { useGlobalStatusStore } from "../stores/useGlobalStatusStore";
 
 const groupStore = useGroupStore();
 const globalStatus = useGlobalStatusStore();
 const isLogin = computed(() => globalStatus.isLogin);
 const router = useRouter();
-const data = ref([]);
-const searchQuery = ref("");
-const activeGroup = computed(() => groupStore.tag || data.value[0]?.tag);
+const searchQuery = ref(groupStore.keyword);
+const activeGroup = computed(() => groupStore.tag || groupStore.tree[0]?.tag);
 
-http.get("/api/group").then((res) => {
-  if (res.data) data.value = res.data;
+groupStore.refresh();
+watch(() => groupStore.keyword, value => {
+  searchQuery.value = value;
 });
+
+const search = () => {
+  groupStore.keyword = searchQuery.value.trim();
+  globalStatus.mobileDrawerVisible = false;
+  router.push({ name: "list" });
+};
 
 const selectGroup = function (group) {
   if (group.tag != null) {
-    groupStore.name = group.label;
-    groupStore.tag = group.tag;
+    searchQuery.value = "";
+    groupStore.select(group);
     globalStatus.mobileDrawerVisible = false;
     router.push({ name: "list" });
   }

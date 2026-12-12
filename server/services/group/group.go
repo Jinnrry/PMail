@@ -124,9 +124,17 @@ func GetGroupInfoList(ctx *context.Context) []*GroupItem {
 
 // MoveMailToGroup 将某封邮件移动到某个分组中
 func MoveMailToGroup(ctx *context.Context, mailId []int, groupId int) bool {
+	if len(mailId) == 0 || groupId <= 0 {
+		return false
+	}
+	found, err := db.Instance.Where("id=? AND user_id=?", groupId, ctx.UserID).Exist(&models.Group{})
+	if err != nil || !found {
+		return false
+	}
+	// 恢复已删除或垃圾邮件的可见性，不覆盖其他投递状态。
 	res, err := db.Instance.Exec(db.WithContext(ctx,
-		fmt.Sprintf("update user_email set group_id=? where email_id in (%s) and user_id =?", array.Join(mailId, ","))),
-		groupId, ctx.UserID)
+		fmt.Sprintf("UPDATE user_email SET group_id=?, status=CASE WHEN status IN (?, ?) THEN 0 ELSE status END WHERE email_id IN (%s) AND user_id=?", array.Join(mailId, ","))),
+		groupId, consts.EmailStatusDel, consts.EmailStatusJunk, ctx.UserID)
 	if err != nil {
 		log.WithContext(ctx).Errorf("SQL Error:%+v", err)
 		return false

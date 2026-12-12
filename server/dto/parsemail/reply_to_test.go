@@ -11,6 +11,8 @@ import (
 func TestReplyToRoundTrip(t *testing.T) {
 	for _, replyTo := range [][]*User{nil, {
 		{Name: "Support, Team", EmailAddress: "support@example.org"},
+		{Name: `R&D "Team's Help"`, EmailAddress: "team@example.org"},
+		{Name: "测试团队", EmailAddress: "test@example.org"},
 		{EmailAddress: "help@example.org"},
 	}} {
 		email := Email{From: &User{EmailAddress: "sender@example.org"}, MsgID: "msg@example.org", ReplyTo: replyTo}

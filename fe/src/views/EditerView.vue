@@ -271,8 +271,7 @@ const send = function (formEl) {
       }).then(res => {
         if (res.errorNo === 0) {
           ElMessage.success(lang.succ_send)
-          groupStore.name = lang.outbox
-          groupStore.tag = '{"type":1,"status":-1}'
+          groupStore.select({label: lang.outbox, tag: '{"type":1,"status":-1,"group_id":0}'})
           router.replace({name: 'list'})
         } else {
           ElMessage.error(res.data)

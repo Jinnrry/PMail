@@ -90,8 +90,8 @@
             <el-option key="forward" :label="lang.forward" :value="FORWARD"/>
           </el-select>
 
-          <el-select v-if="addRuleForm.action === MOVE" v-model="addRuleForm.params" @click="reflushGroupInfos" :placeholder="lang.rule_target_folder" :aria-label="lang.rule_target_folder">
-            <el-option v-for="gp in groupData.list" :key="gp.id" :label="gp.name" :value="gp.id"/>
+          <el-select v-if="addRuleForm.action === MOVE" v-model="addRuleForm.params" :placeholder="lang.rule_target_folder" :aria-label="lang.rule_target_folder">
+            <el-option v-for="gp in groupStore.destinations" :key="gp.id" :label="gp.name" :value="String(gp.id)"/>
           </el-select>
 
           <el-input v-if="addRuleForm.action === FORWARD" v-model="addRuleForm.params" :placeholder="lang.rule_forward_address" :aria-label="lang.rule_forward_address"/>
@@ -110,7 +110,8 @@ import {reactive, ref} from 'vue';
 import lang from '../i18n/i18n';
 import {Delete, Edit, InfoFilled, Plus} from '@element-plus/icons-vue'
 import {http} from "@/utils/axios";
-import {ElNotification} from "element-plus";
+import {ElMessageBox, ElNotification} from "element-plus";
+import useGroupStore from "../stores/group";
 
 const data = ref([])
 const dialogVisible = ref(false)
@@ -134,22 +135,7 @@ const init = function () {
 
 init()
 
-const groupData = reactive({
-  list: []
-})
-
-const reflushGroupInfos = function () {
-  http.get('/api/group/list').then(res => {
-    if (res.data != null) {
-      groupData.list = res.data
-      for (let i = 0; i < groupData.list.length; i++) {
-        groupData.list[i].id += ""
-      }
-    }
-  })
-}
-
-reflushGroupInfos()
+const groupStore = useGroupStore()
 
 const addRuleForm = reactive({
   "id": 0,
@@ -190,7 +176,13 @@ const addRule = function () {
   addRuleForm.rules.push({"field": "", "type": "", "rule": ""})
 }
 
-const submitRule = function () {
+const submitRule = async function () {
+  if (addRuleForm.rules.length === 0) {
+    const confirmed = await ElMessageBox.confirm(lang.rule_match_all_confirm, lang.auto_rules, {
+      confirmButtonText: lang.save, cancelButtonText: lang.cancel, type: 'warning'
+    }).then(() => true, () => false)
+    if (!confirmed) return
+  }
   let api = "/api/rule/add"
   if (addRuleForm.id > 0) {
     api = "/api/rule/update"

@@ -24,7 +24,7 @@
                 :placeholder="lang.folder_name"
                 class="node-input"
                 @blur="onInputBlur(data)"
-                @keyup.enter="onInputBlur(data)"
+                @keyup.enter="$event.target.blur()"
                 ref="newInput"
                 autofocus
               ></el-input>
@@ -52,17 +52,20 @@
 </template>
 
 <script setup>
-import { reactive } from "vue";
+import { reactive, toRaw, watch } from "vue";
+import useGroupStore from "../stores/group";
 import lang from "../i18n/i18n";
 import { http } from "@/utils/axios";
 import { ElMessage } from "element-plus";
 import { Folder, Delete, Plus } from "@element-plus/icons-vue";
 
+const groupStore = useGroupStore();
 const data = reactive([]);
 
-http.get("/api/group").then((res) => {
-  data.push(...res.data);
-});
+// Keep unfinished folder names out of the sidebar.
+watch(() => groupStore.tree, tree => {
+  data.splice(0, data.length, ...structuredClone(toRaw(tree)));
+}, { immediate: true });
 
 const del = function (node, dataObj) {
   if (dataObj.id !== -1) {
@@ -70,13 +73,7 @@ const del = function (node, dataObj) {
       if (res.errorNo !== 0) {
         ElMessage({ message: res.errorMsg, type: "error" });
       } else {
-        const pc = node.parent.childNodes;
-        for (let i = 0; i < pc.length; i++) {
-          if (pc[i].id === node.id) {
-            pc.splice(i, 1);
-            return;
-          }
-        }
+        groupStore.refresh();
       }
     });
   } else {
@@ -118,10 +115,7 @@ const onInputBlur = function (item) {
         if (res.errorNo !== 0) {
           ElMessage({ message: res.errorMsg, type: "error" });
         } else {
-          http.get("/api/group").then((res) => {
-            data.splice(0, data.length);
-            data.push(...res.data);
-          });
+          groupStore.refresh();
         }
       });
   }
