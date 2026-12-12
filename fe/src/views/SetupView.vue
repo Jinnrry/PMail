@@ -104,7 +104,7 @@
                           </el-button>
                         </span>
             <el-input :placeholder="'domain' + i + '.com'" v-for="(item, i) in domainSettings.multi_domain "
-                      v-model="domainSettings.multi_domain[i]" :key="item"></el-input>
+                      v-model="domainSettings.multi_domain[i]" :key="i"></el-input>
           </el-form-item>
 
 
@@ -249,7 +249,7 @@ const port = ref(80)
 
 
 const addDomain = () => {
-  domainSettings.multi_domain.push([])
+  domainSettings.multi_domain.push('')
 }
 
 const setPassword = () => {
