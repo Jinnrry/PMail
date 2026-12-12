@@ -46,7 +46,7 @@
                 class="modern-mail-table"
                 @row-click="rowClick"
                 @selection-change="selectionChange"
-                :row-style="rowStyle"
+                :row-class-name="mailRowClass"
       >
         <el-table-column type="selection" width="40"/>
 
@@ -66,7 +66,7 @@
 
         <el-table-column min-width="250">
           <template #default="scope">
-            <div class="mail-row-content" :class="{'is-unread': !scope.row.is_read}">
+            <div class="mail-row-content">
               <div class="mail-main-info">
                 <div class="mail-sender">
                   {{ scope.row.sender.Name !== '' ? scope.row.sender.Name : scope.row.sender.EmailAddress }}
@@ -235,9 +235,7 @@ const del = function () {
   }).catch(()=>{})
 }
 
-const rowStyle = function () {
-  return {'cursor': 'pointer'}
-}
+const mailRowClass = ({row}) => row.is_read ? '' : 'is-unread'
 
 const pageChange = function (p) {
   http.post("/api/email/list", {tag: tag, page_size: 15, current_page: p}).then(res => {
@@ -344,7 +342,12 @@ const pageChange = function (p) {
 }
 
 .modern-mail-table :deep(tr) {
+  cursor: pointer;
   transition: all 0.2s var(--pm-ease-out);
+}
+
+.modern-mail-table :deep(tr.is-unread > td) {
+  background-color: color-mix(in srgb, var(--pm-primary-color) 7%, transparent);
 }
 
 .modern-mail-table :deep(tr:hover > td) {
@@ -359,6 +362,10 @@ const pageChange = function (p) {
   display: flex;
   justify-content: center;
   align-items: center;
+}
+
+.unread-dot {
+  display: flex;
 }
 
 .mail-row-content {
@@ -378,8 +385,8 @@ const pageChange = function (p) {
 .mail-sender {
   width: 172px;
   min-width: 172px;
-  font-weight: 600;
-  color: var(--pm-text-primary);
+  font-weight: 500;
+  color: var(--pm-text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -393,7 +400,7 @@ const pageChange = function (p) {
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: 500;
-  color: #222;
+  color: var(--pm-text-secondary);
 }
 
 .mail-snippet {
@@ -402,7 +409,7 @@ const pageChange = function (p) {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: #999;
+  color: var(--pm-text-secondary);
 }
 
 .mail-meta {
@@ -419,12 +426,11 @@ const pageChange = function (p) {
 
 .is-unread .mail-sender,
 .is-unread .mail-subject {
-  font-weight: 700;
   color: var(--pm-text-primary);
+  font-weight: 700;
 }
 
 .is-unread .mail-date {
-  color: var(--pm-primary-color);
   font-weight: 700;
 }
 

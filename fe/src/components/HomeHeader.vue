@@ -17,7 +17,7 @@
   </div>
 
   <!-- Settings Drawer -->
-  <el-drawer v-model="globalStatus.settingsDrawerVisible" :size="isMobile ? '100%' : '600px'" :title="lang.settings" class="settings-drawer" :with-header="true" direction="rtl">
+  <el-drawer v-model="globalStatus.settingsDrawerVisible" :size="isMobile ? '100%' : 'min(880px, calc(100vw - 24px))'" :title="lang.settings" class="settings-drawer" :with-header="true" direction="rtl">
     <el-tabs :tab-position="isMobile ? 'top' : 'left'" class="settings-tabs">
       <el-tab-pane :label="lang.security">
         <SecuritySettings/>
