@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	stdmail "net/mail"
+	"net/textproto"
 	"strings"
 	"testing"
 	"time"
@@ -304,4 +305,59 @@ func TestEmail_BuildPart(t *testing.T) {
 	res := e.BuildPart(nil, []int{1, 2})
 	fmt.Println(string(res))
 
+}
+
+func TestBuildBytesIncludesReplyHeaders(t *testing.T) {
+	e := &Email{
+		From:    buildUser("reply@example.com"),
+		To:      buildUsers([]string{"sender@example.com"}),
+		Subject: "Re: Thread",
+		Text:    []byte("Reply body"),
+		MsgID:   "reply-1@example.com",
+		Headers: textproto.MIMEHeader{
+			"In-Reply-To": []string{"orig-1@example.com"},
+			"References":  []string{"<root@example.com> orig-1@example.com <root@example.com>"},
+		},
+	}
+
+	raw := e.BuildBytes(nil, false)
+	m, err := stdmail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatalf("read built message: %v", err)
+	}
+	if got := m.Header.Get("In-Reply-To"); got != "<orig-1@example.com>" {
+		t.Fatalf("In-Reply-To = %q, want %q", got, "<orig-1@example.com>")
+	}
+	if got := m.Header.Get("References"); got != "<root@example.com> <orig-1@example.com>" {
+		t.Fatalf("References = %q, want %q", got, "<root@example.com> <orig-1@example.com>")
+	}
+}
+
+func TestBuildBytesDropsInvalidReplyHeaders(t *testing.T) {
+	e := &Email{
+		From:    buildUser("reply@example.com"),
+		To:      buildUsers([]string{"sender@example.com"}),
+		Subject: "Re: Safe",
+		Text:    []byte("Reply body"),
+		MsgID:   "reply-2@example.com",
+		Headers: textproto.MIMEHeader{
+			"In-Reply-To": []string{"bad@example.com\r\nX-Injected: yes"},
+			"References":  []string{"<valid@example.com> <bad<id>@example.com>"},
+		},
+	}
+
+	raw := e.BuildBytes(nil, false)
+	m, err := stdmail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatalf("read built message: %v", err)
+	}
+	if got := m.Header.Get("In-Reply-To"); got != "" {
+		t.Fatalf("expected invalid In-Reply-To to be dropped, got %q", got)
+	}
+	if got := m.Header.Get("X-Injected"); got != "" {
+		t.Fatalf("unexpected injected header: %q", got)
+	}
+	if got := m.Header.Get("References"); got != "<valid@example.com>" {
+		t.Fatalf("References = %q, want %q", got, "<valid@example.com>")
+	}
 }

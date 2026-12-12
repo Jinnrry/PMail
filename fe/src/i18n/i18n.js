@@ -139,7 +139,11 @@ let lang = {
     "extensions_desc": "Manage available plugins and integrations.",
     "login_brand_desc": "Secure, elegant and distraction-free email experience for your team.",
     "login_subtitle": "Enter your credentials to access your mailbox",
-    "login_fill_required": "Please fill in both fields"
+    "login_fill_required": "Please fill in both fields",
+    "reply": "Reply",
+    "reply_all": "Reply All",
+    "reply_quote_header": "On {date}, {sender} wrote:",
+    "reply_quote_header_no_date": "{sender} wrote:"
 };
 
 
@@ -284,7 +288,11 @@ const zhCN = {
     "extensions_desc": "管理可用的扩展插件。",
     "login_brand_desc": "为你的团队提供安全、优雅且专注的邮件体验。",
     "login_subtitle": "请输入凭据以访问你的邮箱",
-    "login_fill_required": "请填写账号和密码"
+    "login_fill_required": "请填写账号和密码",
+    "reply": "回复",
+    "reply_all": "全部回复",
+    "reply_quote_header": "在 {date}，{sender} 写道：",
+    "reply_quote_header_no_date": "{sender} 写道："
 }
 
 const browserLang = (navigator.languages && navigator.languages[0]) || navigator.language || "en";

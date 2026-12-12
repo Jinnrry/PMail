@@ -1,7 +1,7 @@
 <template>
   <div class="composer-container">
     <div class="composer-header">
-      <h2 class="composer-title">{{ lang.compose }}</h2>
+      <h2 class="composer-title">{{ composerTitle }}</h2>
       <div class="composer-actions">
         <el-button class="action-btn" @click="upload">
           <el-icon><Paperclip /></el-icon> {{ lang.add_att }}
@@ -113,20 +113,27 @@
 <script setup>
 import '@wangeditor/editor/dist/css/style.css'
 import {ElMessage} from 'element-plus'
-import {onBeforeUnmount, reactive, ref, shallowRef} from 'vue'
+import {computed, onBeforeUnmount, reactive, ref, shallowRef, watch} from 'vue'
 import {Close, Paperclip, Position, ArrowDown, Document} from '@element-plus/icons-vue';
 import lang from '../i18n/i18n';
 import {Editor, Toolbar} from '@wangeditor/editor-for-vue'
 import {i18nChangeLanguage} from '@wangeditor/editor'
-import {useRouter} from 'vue-router';
+import {useRoute, useRouter} from 'vue-router';
 import {http} from "@/utils/axios";
 import useGroupStore from '../stores/group'
 import {useGlobalStatusStore} from "@/stores/useGlobalStatusStore";
+import {buildReplyDraft} from '@/utils/reply';
 
+const route = useRoute();
 const router = useRouter();
 const groupStore = useGroupStore()
 const globalStatus = useGlobalStatusStore();
 const showCcBcc = ref(false);
+const inReplyTo = ref('');
+const composerTitle = computed(() => {
+  if (!route.query.replyId) return lang.compose;
+  return route.query.mode === 'replyAll' ? lang.reply_all : lang.reply;
+});
 
 if (lang.lang === "zhCn") {
   i18nChangeLanguage('zh-CN')
@@ -161,22 +168,89 @@ const ruleForm = reactive({
 })
 const fileList = reactive([]);
 
-const init = function () {
-    if ( Object.keys(globalStatus.userInfos)==0 || globalStatus.userInfos === null || globalStatus.userInfos == undefined ){
-      globalStatus.init(()=>{
-        ruleForm.sender = globalStatus.userInfos.account
-        ruleForm.domains = globalStatus.userInfos.domains
-        ruleForm.pickDomain = globalStatus.userInfos.domains[0]
-        ruleForm.nickName = globalStatus.userInfos.name
-      })
-    }else{
-      ruleForm.sender = globalStatus.userInfos.account
-      ruleForm.domains = globalStatus.userInfos.domains
-      ruleForm.pickDomain = globalStatus.userInfos.domains[0]
-      ruleForm.nickName = globalStatus.userInfos.name
-    }
+const ensureUserInfos = () => {
+  if (globalStatus.userInfos && Object.keys(globalStatus.userInfos).length > 0) {
+    return Promise.resolve(globalStatus.userInfos)
+  }
+  return new Promise((resolve) => {
+    globalStatus.init(() => resolve(globalStatus.userInfos))
+  })
 }
-init()
+
+const applyDefaultSender = () => {
+  const userInfos = globalStatus.userInfos || {}
+  ruleForm.sender = userInfos.account || ''
+  ruleForm.domains = userInfos.domains || []
+  ruleForm.pickDomain = ruleForm.domains[0] || ''
+  ruleForm.nickName = userInfos.name || ''
+}
+
+const resetDraft = () => {
+  ruleForm.receivers = []
+  ruleForm.cc = []
+  ruleForm.bcc = []
+  ruleForm.subject = ''
+  showCcBcc.value = false
+  inReplyTo.value = ''
+  valueHtml.value = '<p><br></p>'
+  fileList.splice(0, fileList.length)
+  applyDefaultSender()
+}
+
+let loadSeq = 0
+const loadComposerState = async () => {
+  const seq = ++loadSeq
+  const replyId = parseInt(route.query.replyId, 10)
+  const mode = route.query.mode === 'replyAll' ? 'replyAll' : 'reply'
+
+  await ensureUserInfos()
+  if (seq !== loadSeq) return
+
+  applyDefaultSender()
+  if (!Number.isInteger(replyId) || replyId <= 0) {
+    resetDraft()
+    return
+  }
+
+  try {
+    const res = await http.post("/api/email/detail", {id: replyId})
+    if (seq !== loadSeq) return
+    if (res.errorNo !== 0 || !res.data) {
+      ElMessage.error(res.errorMsg || lang.fail)
+      return
+    }
+    const draft = buildReplyDraft(res.data, {
+      mode,
+      currentUser: globalStatus.userInfos,
+      lang
+    })
+    ruleForm.receivers = draft.receivers
+    ruleForm.cc = draft.cc
+    ruleForm.bcc = []
+    ruleForm.subject = draft.subject
+    showCcBcc.value = draft.cc.length > 0
+    inReplyTo.value = draft.inReplyTo
+    fileList.splice(0, fileList.length)
+    if (draft.replySender) {
+      ruleForm.sender = draft.replySender.sender
+      ruleForm.pickDomain = draft.replySender.pickDomain
+    }
+    valueHtml.value = draft.html
+    editorRef.value?.focus()
+  } catch {
+    if (seq === loadSeq) {
+      ElMessage.error(lang.fail)
+    }
+  }
+}
+
+watch(
+  () => [route.query.replyId, route.query.mode],
+  () => {
+    loadComposerState()
+  },
+  {immediate: true}
+)
 
 const validateSender = function (rule, value, callback) {
   if (typeof ruleForm.sender === "undefined" || ruleForm.sender === null || ruleForm.sender.trim() === "") {
@@ -259,7 +333,7 @@ const send = function (formEl) {
 
       let text = editorRef.value.getText()
 
-      http.post("/api/email/send", {
+      const payload = {
         from: {name: ruleForm.nickName, email: ruleForm.sender + "@" + ruleForm.pickDomain},
         to: objectTos,
         cc: objectCcs,
@@ -268,7 +342,13 @@ const send = function (formEl) {
         text: text,
         html: valueHtml.value,
         attrs: fileList
-      }).then(res => {
+      }
+      if (inReplyTo.value) {
+        payload.in_reply_to = inReplyTo.value
+        payload.references = [inReplyTo.value]
+      }
+
+      http.post("/api/email/send", payload).then(res => {
         if (res.errorNo === 0) {
           ElMessage.success(lang.succ_send)
           groupStore.name = lang.outbox
