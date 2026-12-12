@@ -23,7 +23,7 @@ func GetAllRules(ctx *context.Context, userId int) []*dto.Rule {
 	if userId == 0 {
 		return nil
 	} else {
-		err = db.Instance.Where("user_id=?", userId).Decr("sort").Find(&res)
+		err = db.Instance.Where("user_id=?", userId).Desc("sort").Asc("id").Find(&res)
 	}
 
 	if err != nil {
@@ -35,6 +35,24 @@ func GetAllRules(ctx *context.Context, userId int) []*dto.Rule {
 	}
 
 	return ret
+}
+
+// ApplyRules 中移动和删除互斥，最高优先级的匹配规则决定邮件去向。
+// 其他匹配规则仍可标记已读或转发。同优先级按创建顺序处理。
+func ApplyRules(ctx *context.Context, email *parsemail.Email, user *models.User, rawEmailData []byte) {
+	destinationSet := false
+	for _, r := range GetAllRules(ctx, user.ID) {
+		changesDestination := r.Action == dto.MOVE || r.Action == dto.DELETE
+		if destinationSet && changesDestination {
+			continue
+		}
+		if MatchRule(ctx, r, email) {
+			DoRule(ctx, r, email, user, rawEmailData)
+			if changesDestination {
+				destinationSet = true
+			}
+		}
+	}
 }
 
 func MatchRule(ctx *context.Context, rule *dto.Rule, email *parsemail.Email) bool {

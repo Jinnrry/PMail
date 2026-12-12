@@ -56,14 +56,13 @@ func EmailList(ctx *context.Context, w http.ResponseWriter, req *http.Request) {
 		log.WithContext(ctx).Errorf("%+v", err)
 	}
 
-	offset := 0
-	if retData.CurrentPage >= 1 {
-		offset = (retData.CurrentPage - 1) * retData.PageSize
-	}
-
-	if retData.PageSize == 0 {
+	if retData.PageSize <= 0 {
 		retData.PageSize = 15
 	}
+	if retData.CurrentPage < 1 {
+		retData.CurrentPage = 1
+	}
+	offset := (retData.CurrentPage - 1) * retData.PageSize
 
 	var tagInfo dto.SearchTag = dto.SearchTag{
 		Type:    -1,
