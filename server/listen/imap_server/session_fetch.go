@@ -284,7 +284,7 @@ func write(ctx *context.Context, w *imapserver.FetchWriter, emailList []*respons
 				if fields == nil || len(fields) == 0 {
 					// 没有指定字段，返回所有常见头部
 					fields = []string{
-						"date", "subject", "from", "to", "cc", "message-id", "content-type",
+						"date", "subject", "from", "to", "cc", "reply-to", "message-id", "content-type",
 					}
 				}
 
@@ -308,12 +308,8 @@ func write(ctx *context.Context, w *imapserver.FetchWriter, emailList []*respons
 							fmt.Fprintf(&b, "Sender: %s\r\n", email.FromAddress)
 						}
 					case "reply-to":
-						if len(traEmail.ReplyTo) > 0 && traEmail.ReplyTo[0].EmailAddress != "" {
-							if traEmail.ReplyTo[0].Name != "" {
-								fmt.Fprintf(&b, "Reply-To: %s <%s>\r\n", mime.QEncoding.Encode("utf-8", traEmail.ReplyTo[0].Name), traEmail.ReplyTo[0].EmailAddress)
-							} else {
-								fmt.Fprintf(&b, "Reply-To: %s\r\n", traEmail.ReplyTo[0].EmailAddress)
-							}
+						if replyTo := traEmail.ReplyToHeader(); replyTo != "" {
+							fmt.Fprintf(&b, "Reply-To: %s\r\n", replyTo)
 						}
 					case "to":
 						toStr := traEmail.BuildTo2String()

@@ -198,6 +198,18 @@ func (e *Email) BuildBcc2String() string {
 	return users2String(e.Bcc)
 }
 
+// ReplyToHeader formats the reply addresses for both outgoing and IMAP headers.
+func (e *Email) ReplyToHeader() string {
+	var addresses []string
+	for _, user := range e.ReplyTo {
+		if user != nil && user.EmailAddress != "" {
+			address := mail.Address{Name: user.Name, Address: user.EmailAddress}
+			addresses = append(addresses, address.String())
+		}
+	}
+	return strings.Join(addresses, ", ")
+}
+
 func NewEmailFromModel(d models.Email) *Email {
 
 	var To []*User
@@ -277,7 +289,22 @@ func NewEmailFromReader(to []string, r io.Reader, size int) *Email {
 	}
 
 	ret.Cc = buildUsers(m.Header.Values("Cc"))
-	ret.ReplyTo = buildUsers(m.Header.Values("ReplyTo"))
+	if values := m.Header.Values("Reply-To"); len(values) > 0 {
+		for _, value := range values {
+			addresses, err := mail.ParseAddressList(value)
+			if err != nil {
+				continue
+			}
+			for _, address := range addresses {
+				ret.ReplyTo = append(ret.ReplyTo, &User{
+					Name:         strictPolicy.Sanitize(address.Name),
+					EmailAddress: address.Address,
+				})
+			}
+		}
+	} else {
+		ret.ReplyTo = buildUsers(m.Header.Values("ReplyTo"))
+	}
 	ret.Sender = buildUser(m.Header.Get("Sender"))
 	if ret.Sender == nil {
 		ret.Sender = ret.From
@@ -636,6 +663,9 @@ func (e *Email) BuildBytes(ctx *context.Context, dkim bool) []byte {
 	h.SetAddressList("From", from)
 	h.SetAddressList("Sender", from)
 	h.SetAddressList("To", to)
+	if replyTo := e.ReplyToHeader(); replyTo != "" {
+		h.Set("Reply-To", replyTo)
+	}
 	h.SetText("Subject", e.Subject)
 	if len(e.Cc) != 0 {
 		cc := []*mail.Address{}
