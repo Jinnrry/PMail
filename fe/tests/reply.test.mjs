@@ -59,6 +59,59 @@ test('admin reply matches receiving alias and excludes it from reply all cc', ()
   assert.deepEqual(targets.replyAllCc, ['partner@external.com'])
 })
 
+test('admin replying to multi-recipient email prioritizes own account and keeps other recipients in reply-all cc', () => {
+  const detail = {
+    type: 0,
+    from_address: 'alice@test.com',
+    to: JSON.stringify([
+      {Name: 'User', EmailAddress: 'user@example.com'},
+      {Name: 'Admin', EmailAddress: 'admin@example.com'},
+    ]),
+  }
+  for (const admin of [
+    {account: 'admin', domains: ['example.com'], is_admin: 1},
+    {account: 'admin', domains: ['example.com'], is_admin: true},
+  ]) {
+    const targets = getReplyTargets(detail, admin)
+    assert.deepEqual(targets.to, ['alice@test.com'])
+    assert.deepEqual(targets.replySender, {sender: 'admin', pickDomain: 'example.com'})
+    assert.deepEqual(targets.replyAllCc, ['user@example.com'])
+  }
+})
+
+test('admin replying to sent email uses original from_address and targets original recipients', () => {
+  const ownSent = getReplyTargets({
+    type: 1,
+    from_address: 'admin@example.com',
+    to: JSON.stringify([{Name: 'User', EmailAddress: 'user@example.com'}]),
+  }, {account: 'admin', domains: ['example.com'], is_admin: true})
+  assert.deepEqual(ownSent.replySender, {sender: 'admin', pickDomain: 'example.com'})
+  assert.deepEqual(ownSent.to, ['user@example.com'])
+  assert.deepEqual(ownSent.replyAllCc, [])
+
+  const aliasSent = getReplyTargets({
+    type: 1,
+    from_address: 'support@second.org',
+    to: JSON.stringify([{Name: 'User', EmailAddress: 'user@first.com'}]),
+  }, {account: 'admin', domains: ['first.com', 'second.org'], is_admin: true})
+  assert.deepEqual(aliasSent.replySender, {sender: 'support', pickDomain: 'second.org'})
+  assert.deepEqual(aliasSent.to, ['user@first.com'])
+  assert.deepEqual(aliasSent.replyAllCc, [])
+})
+
+test('admin bcc domain match picks sender without leaking bcc into reply-all cc', () => {
+  const targets = getReplyTargets({
+    type: 0,
+    from_address: 'alice@test.com',
+    to: JSON.stringify([{Name: 'User', EmailAddress: 'user@first.com'}]),
+    bcc: JSON.stringify([{Name: 'Admin', EmailAddress: 'admin@second.org'}]),
+  }, {account: 'admin', domains: ['first.com', 'second.org'], is_admin: true})
+
+  assert.deepEqual(targets.replySender, {sender: 'admin', pickDomain: 'second.org'})
+  assert.deepEqual(targets.to, ['alice@test.com'])
+  assert.deepEqual(targets.replyAllCc, ['user@first.com'])
+})
+
 test('sent email reply targets original recipients', () => {
   const targets = getReplyTargets({
     type: 1,

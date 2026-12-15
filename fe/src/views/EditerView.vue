@@ -185,6 +185,13 @@ const applyDefaultSender = () => {
   ruleForm.nickName = userInfos.name || ''
 }
 
+const syncEditorHtml = (html) => {
+  valueHtml.value = html
+  if (editorRef.value && editorRef.value.getHtml() !== html) {
+    editorRef.value.setHtml(html)
+  }
+}
+
 const resetDraft = () => {
   ruleForm.receivers = []
   ruleForm.cc = []
@@ -192,7 +199,7 @@ const resetDraft = () => {
   ruleForm.subject = ''
   showCcBcc.value = false
   inReplyTo.value = ''
-  valueHtml.value = '<p><br></p>'
+  syncEditorHtml('<p><br></p>')
   fileList.splice(0, fileList.length)
   applyDefaultSender()
 }
@@ -235,7 +242,7 @@ const loadComposerState = async () => {
       ruleForm.sender = draft.replySender.sender
       ruleForm.pickDomain = draft.replySender.pickDomain
     }
-    valueHtml.value = draft.html
+    syncEditorHtml(draft.html)
     editorRef.value?.focus()
   } catch {
     if (seq === loadSeq) {
@@ -317,6 +324,9 @@ onBeforeUnmount(() => {
 
 const handleCreated = (editor) => {
   editorRef.value = editor
+  if (valueHtml.value && editor.getHtml() !== valueHtml.value) {
+    editor.setHtml(valueHtml.value)
+  }
 }
 
 const send = function (formEl) {

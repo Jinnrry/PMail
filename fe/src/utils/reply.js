@@ -1,3 +1,20 @@
+export function normalizeEmailAddress(raw) {
+  let str = String(raw || '').trim();
+  if (!str) return '';
+
+  const bracketMatch = str.match(/<([^<>@\s]+@[^<>@\s]+)>/);
+  if (bracketMatch) {
+    str = bracketMatch[1].trim();
+  } else {
+    str = str.replace(/^<+|>+$/g, '').trim();
+  }
+
+  if (!str || /\s/.test(str)) return '';
+  const atIndex = str.lastIndexOf('@');
+  if (atIndex <= 0 || atIndex === str.length - 1) return '';
+  return str;
+}
+
 export function parseAddressList(raw) {
   let list = raw;
   if (typeof raw === 'string') {
@@ -14,7 +31,7 @@ export function parseAddressList(raw) {
   return list
     .map((item) => {
       if (!item || typeof item !== 'object') return null;
-      const email = String(item.EmailAddress || item.email || '').trim();
+      const email = normalizeEmailAddress(item.EmailAddress || item.email || '');
       const name = String(item.Name || item.name || '').trim();
       if (!email) return null;
       return { name, email };
@@ -26,7 +43,7 @@ function dedupeEmails(emails, excludeSet = new Set()) {
   const seen = new Set(excludeSet);
   const result = [];
   for (const raw of emails) {
-    const email = String(raw || '').trim();
+    const email = normalizeEmailAddress(raw);
     if (!email) continue;
     const key = email.toLowerCase();
     if (seen.has(key)) continue;
@@ -36,7 +53,23 @@ function dedupeEmails(emails, excludeSet = new Set()) {
   return result;
 }
 
-function pickReplySender(recipients, currentUser) {
+function splitManagedAddress(rawEmail, domainMap) {
+  const email = normalizeEmailAddress(rawEmail);
+  if (!email) return null;
+  const atIndex = email.lastIndexOf('@');
+  if (atIndex <= 0) return null;
+  const prefix = email.slice(0, atIndex);
+  const domain = email.slice(atIndex + 1).toLowerCase();
+  const matchedDomain = domainMap.get(domain);
+  if (!matchedDomain) return null;
+  return {
+    prefix,
+    matchedDomain,
+    emailLower: `${prefix}@${matchedDomain}`.toLowerCase(),
+  };
+}
+
+function pickReplySender(detail, { tos, ccs, bccs, primaryToLowerSet }, currentUser) {
   if (!currentUser || !Array.isArray(currentUser.domains) || currentUser.domains.length === 0) {
     return null;
   }
@@ -45,23 +78,46 @@ function pickReplySender(recipients, currentUser) {
       .filter(Boolean)
       .map((domain) => [String(domain).toLowerCase(), String(domain)])
   );
-  const accountLower = String(currentUser.account || '').toLowerCase();
+  const account = String(currentUser.account || '').trim();
+  const accountLower = account.toLowerCase();
+  const isAdmin = Boolean(currentUser.is_admin);
 
-  for (const recipient of recipients) {
-    const atIndex = recipient.email.lastIndexOf('@');
-    if (atIndex <= 0) continue;
-    const prefix = recipient.email.slice(0, atIndex);
-    const domain = recipient.email.slice(atIndex + 1).toLowerCase();
-    const matchedDomain = domainMap.get(domain);
-    if (!matchedDomain) continue;
-
-    if (currentUser.is_admin) {
-      return { sender: prefix, pickDomain: matchedDomain };
+  if (Number(detail.type) === 1) {
+    const fromMatch = splitManagedAddress(detail.from_address, domainMap);
+    if (!fromMatch) return null;
+    if (accountLower && fromMatch.prefix.toLowerCase() === accountLower) {
+      return { sender: account, pickDomain: fromMatch.matchedDomain };
     }
-    if (accountLower && prefix.toLowerCase() === accountLower) {
-      return { sender: currentUser.account, pickDomain: matchedDomain };
+    if (isAdmin) {
+      return { sender: fromMatch.prefix, pickDomain: fromMatch.matchedDomain };
+    }
+    return null;
+  }
+
+  const candidates = [...tos, ...ccs, ...bccs];
+  for (const recipient of candidates) {
+    const match = splitManagedAddress(recipient.email, domainMap);
+    if (!match) continue;
+    if (accountLower && match.prefix.toLowerCase() === accountLower) {
+      return { sender: account, pickDomain: match.matchedDomain };
     }
   }
+
+  if (isAdmin) {
+    let fallbackMatch = null;
+    for (const recipient of candidates) {
+      const match = splitManagedAddress(recipient.email, domainMap);
+      if (!match) continue;
+      if (!primaryToLowerSet.has(match.emailLower)) {
+        return { sender: match.prefix, pickDomain: match.matchedDomain };
+      }
+      if (!fallbackMatch) {
+        fallbackMatch = { sender: match.prefix, pickDomain: match.matchedDomain };
+      }
+    }
+    return fallbackMatch;
+  }
+
   return null;
 }
 
@@ -72,6 +128,7 @@ export function getReplyTargets(detail, currentUser = null) {
 
   const tos = parseAddressList(detail.to);
   const ccs = parseAddressList(detail.cc);
+  const bccs = parseAddressList(detail.bcc);
   const replyTos = parseAddressList(detail.reply_to);
 
   const selfEmails = new Set();
@@ -83,13 +140,8 @@ export function getReplyTargets(detail, currentUser = null) {
     }
   }
 
-  const replySender = pickReplySender([...tos, ...ccs], currentUser);
-  if (replySender) {
-    selfEmails.add(`${replySender.sender}@${replySender.pickDomain}`.toLowerCase());
-  }
-
   let primaryCandidates = [];
-  if (detail.type === 1) {
+  if (Number(detail.type) === 1) {
     primaryCandidates = tos.map((item) => item.email);
   } else if (replyTos.length > 0) {
     primaryCandidates = replyTos.map((item) => item.email);
@@ -98,7 +150,13 @@ export function getReplyTargets(detail, currentUser = null) {
   }
 
   const to = dedupeEmails(primaryCandidates);
-  const ccExclude = new Set([...selfEmails, ...to.map((email) => email.toLowerCase())]);
+  const primaryToLowerSet = new Set(to.map((email) => email.toLowerCase()));
+  const replySender = pickReplySender(detail, { tos, ccs, bccs, primaryToLowerSet }, currentUser);
+  if (replySender) {
+    selfEmails.add(`${replySender.sender}@${replySender.pickDomain}`.toLowerCase());
+  }
+
+  const ccExclude = new Set([...selfEmails, ...primaryToLowerSet]);
   const replyAllCc = dedupeEmails(
     [...tos, ...ccs].map((item) => item.email),
     ccExclude
@@ -158,7 +216,7 @@ export function htmlToPlainText(html) {
 
 function formatQuoteHeader(detail, lang = {}) {
   const fromName = String(detail.from_name || '').trim();
-  const fromAddress = String(detail.from_address || '').trim();
+  const fromAddress = normalizeEmailAddress(detail.from_address);
   const sender = fromName && fromAddress
     ? `${fromName} <${fromAddress}>`
     : (fromName || fromAddress);

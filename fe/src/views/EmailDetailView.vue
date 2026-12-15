@@ -97,8 +97,8 @@ const tos = ref([])
 const ccs = ref([])
 const showCC = ref(false)
 const replyTargets = computed(() => getReplyTargets(detailData.value, globalStatus.userInfos))
-const canReply = computed(() => replyTargets.value.to.length > 0)
-const canReplyAll = computed(() => replyTargets.value.to.length > 0 && replyTargets.value.replyAllCc.length > 0)
+const canReply = computed(() => Boolean(detailData.value.id) && replyTargets.value.to.length > 0)
+const canReplyAll = computed(() => canReply.value && replyTargets.value.replyAllCc.length > 0)
 
 http.post("/api/email/detail", {id: parseInt(route.params.id)}).then(res => {
   detailData.value = res.data || {}
