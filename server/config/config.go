@@ -147,9 +147,12 @@ func Init() {
 	}
 
 	err = json.Unmarshal(cfgData, &Instance)
-	Instance.fixPath()
 	if err != nil {
 		return
+	}
+	Instance.fixPath()
+	if Instance.DbType == DBTypeSQLite {
+		Instance.DbDSN = resolveSQLiteDSN(ROOT_PATH, Instance.DbDSN)
 	}
 
 	if len(Instance.Domains) == 0 && Instance.Domain != "" {
@@ -263,13 +266,24 @@ func ReadConfig() (*Config, error) {
 }
 
 func (c *Config) fixPath() {
-	if c.DbType == DBTypeSQLite && !strings.HasPrefix(c.DbDSN, "/") {
-		c.DbDSN = ROOT_PATH + c.DbDSN
+	c.SSLPublicKeyPath = resolveFilePath(ROOT_PATH, c.SSLPublicKeyPath)
+	c.SSLPrivateKeyPath = resolveFilePath(ROOT_PATH, c.SSLPrivateKeyPath)
+}
+
+func resolveFilePath(root, name string) string {
+	// On Windows a path rooted on the current drive has no volume name.
+	if name == "" || filepath.IsAbs(name) || os.IsPathSeparator(name[0]) {
+		return name
 	}
-	if !strings.HasPrefix(c.SSLPublicKeyPath, "/") {
-		c.SSLPublicKeyPath = ROOT_PATH + c.SSLPublicKeyPath
+	return filepath.Join(root, name)
+}
+
+// Resolve only the runtime DSN. Setup reads and rewrites the same config
+// several times and must keep the original path and query string intact.
+func resolveSQLiteDSN(root, dsn string) string {
+	name, _, _ := strings.Cut(dsn, "?")
+	if name == "" || name == ":memory:" || strings.HasPrefix(name, "file:") {
+		return dsn
 	}
-	if !strings.HasPrefix(c.SSLPrivateKeyPath, "/") {
-		c.SSLPrivateKeyPath = ROOT_PATH + c.SSLPrivateKeyPath
-	}
+	return resolveFilePath(root, name) + dsn[len(name):]
 }
