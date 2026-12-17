@@ -15,6 +15,7 @@ import (
 
 	"github.com/Jinnrry/pmail/config"
 	"github.com/Jinnrry/pmail/models"
+	accountutil "github.com/Jinnrry/pmail/utils/account"
 	"github.com/Jinnrry/pmail/utils/context"
 	"github.com/emersion/go-message"
 	_ "github.com/emersion/go-message/charset"
@@ -488,7 +489,7 @@ func (e *Email) ForwardBuildBytes(ctx *context.Context, sender *models.User, for
 	forwardUser := buildUser(forwardAddress)
 	to := []*mail.Address{{Name: forwardUser.Name, Address: forwardUser.EmailAddress}}
 
-	senderEmailAddress := fmt.Sprintf("%s@%s", sender.Account, config.Instance.Domains[0])
+	senderEmailAddress := accountutil.DefaultEmailAddress(sender.Account)
 	senderAddress := []*mail.Address{{Name: sender.Name, Address: senderEmailAddress}}
 	// Create our mail header
 	var h mail.Header

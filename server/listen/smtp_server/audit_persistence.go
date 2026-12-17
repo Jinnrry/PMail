@@ -14,12 +14,11 @@ import (
 	"github.com/Jinnrry/pmail/hooks"
 	"github.com/Jinnrry/pmail/hooks/framework"
 	"github.com/Jinnrry/pmail/models"
-	"github.com/Jinnrry/pmail/utils/array"
+	accountutil "github.com/Jinnrry/pmail/utils/account"
 	"github.com/Jinnrry/pmail/utils/async"
 	"github.com/Jinnrry/pmail/utils/context"
 	smtp "github.com/emersion/go-smtp"
 	log "github.com/sirupsen/logrus"
-	"xorm.io/builder"
 	"xorm.io/xorm"
 )
 
@@ -137,20 +136,29 @@ func persistInitialAudit(ctx *context.Context, modelEmail models.Email, userIDs 
 	return &saved, nil
 }
 
+type recipientTarget struct {
+	local  string
+	domain string
+}
+
 func resolveIncomingUsers(ctx *context.Context, email *parsemail.Email, emailType int, reallyTo []string, SPFStatus, dkimStatus bool) ([]*models.User, bool, error) {
 	if emailType != int(consts.EmailTypeReceive) {
 		return nil, false, nil
 	}
 
-	accounts := incomingAccounts(email, reallyTo)
+	targets := incomingRecipients(email, reallyTo)
 	var users []*models.User
-	if len(accounts) > 0 {
-		where, params, err := builder.ToSQL(builder.In("LOWER(account)", accounts))
+	seenUserID := map[int]struct{}{}
+	for _, target := range targets {
+		user, err := accountutil.FindUserForRecipient(db.Instance, target.local, target.domain, false)
 		if err != nil {
 			return nil, false, err
 		}
-		if err = db.Instance.Table(&models.User{}).Where(where, params...).Find(&users); err != nil {
-			return nil, false, err
+		if user != nil {
+			if _, ok := seenUserID[user.ID]; !ok {
+				seenUserID[user.ID] = struct{}{}
+				users = append(users, user)
+			}
 		}
 	}
 	if len(users) > 0 {
@@ -162,22 +170,57 @@ func resolveIncomingUsers(ctx *context.Context, email *parsemail.Email, emailTyp
 			(config.Instance.SpamFilterLevel == 2 && !SPFStatus) ||
 			(config.Instance.SpamFilterLevel == 3 && !dkimStatus)) {
 		log.WithContext(ctx).Infoln("垃圾邮件，拒信")
-		log.WithContext(ctx).Infof("收件人不存在且DKIM验证失败，丢弃邮件: %s -> %v", email.From.EmailAddress, accounts)
+		log.WithContext(ctx).Infof("收件人不存在且DKIM验证失败，丢弃邮件: %s -> %v", email.From.EmailAddress, targets)
 		return nil, true, nil
 	}
 
-	log.WithContext(ctx).Infof("收件人不存在但DKIM验证通过，转交管理员: %s -> %v", email.From.EmailAddress, accounts)
-	if err := db.Instance.Table(&models.User{}).Where("is_admin=1").Find(&users); err != nil {
+	log.WithContext(ctx).Infof("收件人不存在但DKIM验证通过，转交管理员: %s -> %v", email.From.EmailAddress, targets)
+	var allAdmins []*models.User
+	if err := db.Instance.Table(&models.User{}).Where("is_admin=1").Find(&allAdmins); err != nil {
 		return nil, false, err
 	}
-	if len(users) == 0 {
+	if len(allAdmins) == 0 {
 		return nil, false, stderrors.New("no administrator available for unknown recipient")
 	}
-	return users, false, nil
+
+	// Route unknown-recipient fallback only to domain-scoped admins matching a recipient domain,
+	// or to legacy global admins if no domain-scoped admin matched.
+	var matchedAdmins []*models.User
+	seenAdminID := map[int]struct{}{}
+	for _, admin := range allAdmins {
+		if !accountutil.IsDomainScoped(admin.Account) {
+			continue
+		}
+		adminDomain := accountutil.DomainPart(admin.Account)
+		for _, target := range targets {
+			if strings.EqualFold(adminDomain, target.domain) {
+				if _, ok := seenAdminID[admin.ID]; !ok {
+					seenAdminID[admin.ID] = struct{}{}
+					matchedAdmins = append(matchedAdmins, admin)
+				}
+				break
+			}
+		}
+	}
+	if len(matchedAdmins) > 0 {
+		return matchedAdmins, false, nil
+	}
+
+	var legacyAdmins []*models.User
+	for _, admin := range allAdmins {
+		if !accountutil.IsDomainScoped(admin.Account) {
+			legacyAdmins = append(legacyAdmins, admin)
+		}
+	}
+	if len(legacyAdmins) > 0 {
+		return legacyAdmins, false, nil
+	}
+
+	return allAdmins, false, nil
 }
 
-func incomingAccounts(email *parsemail.Email, reallyTo []string) []string {
-	var accounts []string
+func incomingRecipients(email *parsemail.Email, reallyTo []string) []recipientTarget {
+	var targets []recipientTarget
 	if len(reallyTo) > 0 {
 		for _, recipient := range reallyTo {
 			account := parsemail.BuilderUser(recipient)
@@ -185,21 +228,27 @@ func incomingAccounts(email *parsemail.Email, reallyTo []string) []string {
 				continue
 			}
 			name, domain := account.GetDomainAccount()
-			if array.InArray(domain, config.Instance.Domains) && name != "" {
-				accounts = append(accounts, strings.ToLower(name))
+			if accountutil.IsManagedDomain(domain) && name != "" {
+				targets = append(targets, recipientTarget{
+					local:  strings.ToLower(strings.TrimSpace(name)),
+					domain: strings.ToLower(strings.TrimSpace(domain)),
+				})
 			}
 		}
-		return accounts
+		return targets
 	}
 	for _, recipients := range [][]*parsemail.User{email.To, email.Cc, email.Bcc} {
 		for _, user := range recipients {
-			account, _ := user.GetDomainAccount()
-			if account != "" {
-				accounts = append(accounts, strings.ToLower(account))
+			name, domain := user.GetDomainAccount()
+			if accountutil.IsManagedDomain(domain) && name != "" {
+				targets = append(targets, recipientTarget{
+					local:  strings.ToLower(strings.TrimSpace(name)),
+					domain: strings.ToLower(strings.TrimSpace(domain)),
+				})
 			}
 		}
 	}
-	return accounts
+	return targets
 }
 
 func boolInt8(value bool) int8 {

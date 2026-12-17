@@ -9,6 +9,7 @@ import (
 	"github.com/Jinnrry/pmail/dto/response"
 	"github.com/Jinnrry/pmail/models"
 	"github.com/Jinnrry/pmail/services/list"
+	accountutil "github.com/Jinnrry/pmail/utils/account"
 	"github.com/Jinnrry/pmail/utils/array"
 	"github.com/Jinnrry/pmail/utils/context"
 	"github.com/Jinnrry/pmail/utils/errors"
@@ -24,7 +25,7 @@ func GetEmailDetail(ctx *context.Context, id int, markRead bool) (*response.Emai
 	if err != nil {
 		log.Error(err)
 	}
-	if ue.ID == 0 && !ctx.IsAdmin {
+	if ue.ID == 0 && !(ctx.IsAdmin && !accountutil.IsDomainScoped(ctx.UserAccount)) {
 		return nil, errors.New("Not authorized")
 	}
 
@@ -76,7 +77,7 @@ func MakeRead(ctx *context.Context, emailId int, hadRead bool) {
 func FindUE(ctx *context.Context, groupName string, req list.ImapListReq, uid bool) []models.UserEmail {
 	var ue []models.UserEmail
 	if uid {
-		err := db.Instance.Where(Eq{"id": req.UidList}).Find(&ue)
+		err := db.Instance.Where(Eq{"id": req.UidList, "user_id": ctx.UserID}).Find(&ue)
 		if err != nil {
 			log.WithContext(ctx).Errorf("SQL error:%+v", err)
 		}

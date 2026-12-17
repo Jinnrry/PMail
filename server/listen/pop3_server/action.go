@@ -1,17 +1,16 @@
 package pop3_server
 
 import (
-	"database/sql"
 	errors2 "errors"
 	"github.com/Jinnrry/gopop"
 	"github.com/Jinnrry/pmail/consts"
 	"github.com/Jinnrry/pmail/db"
 	"github.com/Jinnrry/pmail/dto"
 	"github.com/Jinnrry/pmail/dto/parsemail"
-	"github.com/Jinnrry/pmail/models"
 	"github.com/Jinnrry/pmail/services/del_email"
 	"github.com/Jinnrry/pmail/services/detail"
 	"github.com/Jinnrry/pmail/services/list"
+	accountutil "github.com/Jinnrry/pmail/utils/account"
 	"github.com/Jinnrry/pmail/utils/array"
 	"github.com/Jinnrry/pmail/utils/context"
 	"github.com/Jinnrry/pmail/utils/errors"
@@ -81,14 +80,8 @@ func (a action) User(session *gopop.Session, username string) error {
 		tc.SetValue(context.LogID, id.GenLogID())
 		session.Ctx = tc
 	}
+	username = strings.TrimSpace(username)
 	log.WithContext(session.Ctx).Debugf("POP3 CMD: USER, Args:%s", username)
-
-	infos := strings.Split(username, "@")
-	if len(infos) > 1 {
-		username = infos[0]
-	}
-
-	log.WithContext(session.Ctx).Debugf("POP3 User %s", username)
 
 	session.User = username
 	return nil
@@ -102,18 +95,15 @@ func (a action) Pass(session *gopop.Session, pwd string) error {
 		session.Ctx = tc
 	}
 
-	log.WithContext(session.Ctx).Debugf("POP3 PASS %s , User:%s", pwd, session.User)
-
-	var user models.User
+	log.WithContext(session.Ctx).Debugf("POP3 PASS User:%s", session.User)
 
 	encodePwd := password.Encode(pwd)
-
-	_, err := db.Instance.Where("account =? and password =? and disabled = 0", session.User, encodePwd).Get(&user)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	user, err := accountutil.FindActiveUserForLogin(db.Instance, session.User)
+	if err != nil {
 		log.WithContext(session.Ctx.(*context.Context)).Errorf("%+v", err)
 	}
 
-	if user.ID > 0 {
+	if user != nil && user.ID > 0 && user.Password == encodePwd {
 		session.Status = gopop.TRANSACTION
 
 		session.Ctx.(*context.Context).UserID = user.ID
@@ -133,23 +123,15 @@ func (a action) Apop(session *gopop.Session, username, digest string) error {
 		tc.SetValue(context.LogID, id.GenLogID())
 		session.Ctx = tc
 	}
+	username = strings.TrimSpace(username)
 	log.WithContext(session.Ctx).Debugf("POP3 CMD: APOP, Args:%s,%s", username, digest)
 
-	infos := strings.Split(username, "@")
-	if len(infos) > 1 {
-		username = infos[0]
-	}
-
-	log.WithContext(session.Ctx).Debugf("POP3 APOP %s %s", username, digest)
-
-	var user models.User
-
-	_, err := db.Instance.Where("account =? and disabled = 0", username).Get(&user)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	user, err := accountutil.FindActiveUserForLogin(db.Instance, username)
+	if err != nil {
 		log.WithContext(session.Ctx.(*context.Context)).Errorf("%+v", err)
 	}
 
-	if user.ID > 0 && digest == password.Md5Encode(user.Password) {
+	if user != nil && user.ID > 0 && digest == password.Md5Encode(user.Password) {
 		session.User = username
 		session.Status = gopop.TRANSACTION
 

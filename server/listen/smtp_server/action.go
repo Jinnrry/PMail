@@ -1,10 +1,9 @@
 package smtp_server
 
 import (
-	"database/sql"
 	"errors"
 	"github.com/Jinnrry/pmail/db"
-	"github.com/Jinnrry/pmail/models"
+	accountutil "github.com/Jinnrry/pmail/utils/account"
 	"github.com/Jinnrry/pmail/utils/context"
 	"github.com/Jinnrry/pmail/utils/id"
 	"github.com/Jinnrry/pmail/utils/password"
@@ -12,7 +11,6 @@ import (
 	"github.com/emersion/go-smtp"
 	log "github.com/sirupsen/logrus"
 	"net"
-	"strings"
 )
 
 // The Backend implements SMTP server methods.
@@ -69,21 +67,13 @@ func (s *Session) AuthPlain(username, pwd string) error {
 
 	s.User = username
 
-	var user models.User
-
 	encodePwd := password.Encode(pwd)
-
-	infos := strings.Split(username, "@")
-	if len(infos) > 1 {
-		username = infos[0]
-	}
-
-	_, err := db.Instance.Where("account =? and password =? and disabled=0", username, encodePwd).Get(&user)
-	if err != nil && err != sql.ErrNoRows {
+	user, err := accountutil.FindActiveUserForLogin(db.Instance, username)
+	if err != nil {
 		log.Errorf("%+v", err)
 	}
 
-	if user.ID > 0 {
+	if user != nil && user.ID > 0 && user.Password == encodePwd {
 		s.Ctx.UserAccount = user.Account
 		s.Ctx.UserID = user.ID
 		s.Ctx.UserName = user.Name

@@ -161,19 +161,31 @@ const ruleForm = reactive({
 })
 const fileList = reactive([]);
 
+const applyUserSender = function (userInfos = {}) {
+  const rawAccount = String(userInfos.account || '').trim()
+  const atIdx = rawAccount.indexOf('@')
+  const prefix = atIdx >= 0 ? rawAccount.slice(0, atIdx) : rawAccount
+  const accountDomain = atIdx >= 0 ? rawAccount.slice(atIdx + 1) : ''
+  const domains = Array.isArray(userInfos.domains) && userInfos.domains.length > 0
+    ? userInfos.domains
+    : (accountDomain ? [accountDomain] : [])
+  const matchedDomain = accountDomain
+    ? domains.find((d) => String(d).toLowerCase() === accountDomain.toLowerCase()) || domains[0] || accountDomain
+    : (domains[0] || '')
+
+  ruleForm.sender = prefix
+  ruleForm.domains = domains
+  ruleForm.pickDomain = matchedDomain
+  ruleForm.nickName = userInfos.name || ''
+}
+
 const init = function () {
     if ( Object.keys(globalStatus.userInfos)==0 || globalStatus.userInfos === null || globalStatus.userInfos == undefined ){
       globalStatus.init(()=>{
-        ruleForm.sender = globalStatus.userInfos.account
-        ruleForm.domains = globalStatus.userInfos.domains
-        ruleForm.pickDomain = globalStatus.userInfos.domains[0]
-        ruleForm.nickName = globalStatus.userInfos.name
+        applyUserSender(globalStatus.userInfos)
       })
     }else{
-      ruleForm.sender = globalStatus.userInfos.account
-      ruleForm.domains = globalStatus.userInfos.domains
-      ruleForm.pickDomain = globalStatus.userInfos.domains[0]
-      ruleForm.nickName = globalStatus.userInfos.name
+      applyUserSender(globalStatus.userInfos)
     }
 }
 init()
@@ -274,7 +286,7 @@ const send = function (formEl) {
           groupStore.select({label: lang.outbox, tag: '{"type":1,"status":-1,"group_id":0}'})
           router.replace({name: 'list'})
         } else {
-          ElMessage.error(res.data)
+          ElMessage.error(res.errorMsg || res.data)
         }
       })
     } else {
