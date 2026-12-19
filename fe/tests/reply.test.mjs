@@ -167,10 +167,25 @@ test('buildReplyDraft escapes HTML payloads in quoted body and preserves msg_id'
 
   assert.equal(draft.subject, 'Re: Security Report')
   assert.equal(draft.inReplyTo, 'msg-123@example.com')
+  assert.deepEqual(draft.references, ['msg-123@example.com'])
   assert.ok(!draft.html.includes('<script>'))
   assert.ok(!draft.html.includes('onerror='))
   assert.ok(!draft.html.includes('.x{color:red}'))
   assert.ok(draft.html.includes('Alice &lt;Admin&gt; &lt;alice@example.com&gt;'))
   assert.ok(draft.html.includes('Hello World'))
   assert.ok(draft.html.includes('Next line'))
+})
+
+test('repeated replies extend References, falling back only to a single parent', () => {
+  const first = buildReplyDraft({msg_id: 'b@test.com', in_reply_to: '<a@test.com>'})
+  assert.deepEqual(first.references, ['a@test.com', 'b@test.com'])
+  const next = buildReplyDraft({
+    msg_id: 'c@test.com',
+    in_reply_to: '<b@test.com>',
+    references: first.references.map(id => `<${id}>`).join(' '),
+  })
+  assert.equal(next.inReplyTo, 'c@test.com')
+  assert.deepEqual(next.references, ['a@test.com', 'b@test.com', 'c@test.com'])
+  const multi = buildReplyDraft({msg_id: 'c@test.com', in_reply_to: '<a@test.com> <b@test.com>'})
+  assert.deepEqual(multi.references, ['c@test.com'])
 })

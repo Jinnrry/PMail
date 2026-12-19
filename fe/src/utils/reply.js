@@ -255,16 +255,30 @@ export function buildQuotedHtml(detail, quoteHeader) {
   return `<p><br></p><blockquote>${lines.join('<br>')}</blockquote>`;
 }
 
+function messageIds(header) {
+  return String(header || '').trim().split(/\s+/).filter(Boolean)
+    .map(id => id.replace(/^<|>$/g, ''));
+}
+
 export function buildReplyDraft(detail, { mode = 'reply', currentUser = null, lang = {} } = {}) {
   const targets = getReplyTargets(detail, currentUser);
   const quoteHeader = formatQuoteHeader(detail || {}, lang);
+  const inReplyTo = String(detail?.msg_id || '').trim();
+  const references = messageIds(detail?.references);
+  if (!references.length) {
+    // A single parent can stand in for a missing References field (RFC 5322).
+    const parents = messageIds(detail?.in_reply_to);
+    if (parents.length === 1) references.push(parents[0]);
+  }
+  if (inReplyTo && !references.includes(inReplyTo)) references.push(inReplyTo);
 
   return {
     receivers: targets.to,
     cc: mode === 'replyAll' ? targets.replyAllCc : [],
     subject: formatReplySubject(detail?.subject),
     html: buildQuotedHtml(detail, quoteHeader),
-    inReplyTo: String(detail?.msg_id || '').trim(),
+    inReplyTo,
+    references,
     replySender: targets.replySender,
   };
 }

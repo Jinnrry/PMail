@@ -31,6 +31,8 @@ type Email struct {
 	SendDate     time.Time      `xorm:"send_date comment('投递时间')" json:"send_date"`
 	CreateTime   time.Time      `xorm:"create_time created" json:"create_time"`
 	MsgID        string         `xorm:"msg_id varchar(255) notnull default('') comment('RFC-compliant Message-ID, generated once on creation')" json:"msg_id"`
+	InReplyTo    string         `xorm:"in_reply_to text" json:"in_reply_to"`
+	References   string         `xorm:"msg_references mediumtext" json:"references"`
 }
 
 func (d *Email) TableName() string {

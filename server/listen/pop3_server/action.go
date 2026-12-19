@@ -285,19 +285,17 @@ func (a action) Top(session *gopop.Session, id int64, n int) (string, error) {
 	}
 
 	ret := parsemail.NewEmailFromModel(email.Email).BuildBytes(session.Ctx.(*context.Context), false)
-	res := strings.Split(string(ret), "\n")
-	headerEndLine := len(res) - 1
-	for i, re := range res {
-		if re == "\r" {
-			headerEndLine = i
-			break
+	// gopop appends the last CRLF. Splitting on LF alone leaves an extra
+	// carriage return on the blank line after the headers for TOP 0.
+	lines := strings.TrimSuffix(string(ret), "\r\n")
+	header, body, found := strings.Cut(lines, "\r\n\r\n")
+	if found {
+		if n <= 0 {
+			lines = header + "\r\n"
+		} else if bodyLines := strings.Split(body, "\r\n"); n < len(bodyLines) {
+			lines = header + "\r\n\r\n" + strings.Join(bodyLines[:n], "\r\n")
 		}
 	}
-	if len(res) <= headerEndLine+n+1 {
-		return string(ret), nil
-	}
-
-	lines := array.Join(res[0:headerEndLine+n+1], "\n")
 	log.WithContext(session.Ctx).Debugf("Top \n %+v", lines)
 	return lines, nil
 

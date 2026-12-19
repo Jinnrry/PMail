@@ -114,6 +114,8 @@ test('admin reply-all to multi-recipient email uses own sender, keeps other reci
       reply_to: '[]',
       send_date: '2026-12-12 10:00:00',
       msg_id: 'msg-101@test.com',
+      in_reply_to: '<parent@test.com>',
+      references: '<root@test.com> <parent@test.com>',
       text: '',
       html: '<script>window.__xss = true</script><p>Original message body</p>',
       attachments: [],
@@ -162,7 +164,7 @@ test('admin reply-all to multi-recipient email uses own sender, keeps other reci
   assert.deepEqual(sentPayloads[0].cc, [{name: '', email: 'user@example.com'}])
   assert.equal(sentPayloads[0].subject, 'Re: Project Update')
   assert.equal(sentPayloads[0].in_reply_to, 'msg-101@test.com')
-  assert.deepEqual(sentPayloads[0].references, ['msg-101@test.com'])
+  assert.deepEqual(sentPayloads[0].references, ['root@test.com', 'parent@test.com', 'msg-101@test.com'])
   assert.match(sentPayloads[0].text, /Confirmed, thanks!/)
   assert.match(sentPayloads[0].text, /Original message body/)
 })

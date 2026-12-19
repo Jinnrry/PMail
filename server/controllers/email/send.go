@@ -13,7 +13,6 @@ import (
 	"github.com/Jinnrry/pmail/i18n"
 	"github.com/Jinnrry/pmail/models"
 	accountutil "github.com/Jinnrry/pmail/utils/account"
-	"github.com/Jinnrry/pmail/utils/array"
 	"github.com/Jinnrry/pmail/utils/async"
 	"github.com/Jinnrry/pmail/utils/context"
 	"github.com/Jinnrry/pmail/utils/send"
@@ -198,6 +197,8 @@ func Send(ctx *context.Context, w http.ResponseWriter, req *http.Request) {
 		CronSendTime: time.Now(),
 		Status:       1,
 		CreateTime:   time.Now(),
+		InReplyTo:    e.Headers.Get("In-Reply-To"),
+		References:   e.Headers.Get("References"),
 		MsgID:        parsemail.GenerateMsgID(config.Instance.Domain),
 	}
 
@@ -271,12 +272,14 @@ func applyReplyHeaders(e *parsemail.Email, inReplyTo string, references []string
 	}
 	formattedInReplyTo := parsemail.FormatMessageID(inReplyTo)
 	var refTokens []string
+	seen := make(map[string]bool, len(references))
 	for _, ref := range references {
-		if formatted := parsemail.FormatMessageID(ref); formatted != "" && !array.InArray(formatted, refTokens) {
+		if formatted := parsemail.FormatMessageID(ref); formatted != "" && !seen[formatted] {
 			refTokens = append(refTokens, formatted)
+			seen[formatted] = true
 		}
 	}
-	if formattedInReplyTo != "" && !array.InArray(formattedInReplyTo, refTokens) {
+	if formattedInReplyTo != "" && !seen[formattedInReplyTo] {
 		refTokens = append(refTokens, formattedInReplyTo)
 	}
 	if formattedInReplyTo == "" && len(refTokens) == 0 {

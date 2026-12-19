@@ -109,12 +109,41 @@ func FormatMessageID(raw string) string {
 	return "<" + id + ">"
 }
 
+// Parse bracketed lists with the mail parser so comments and adjacent IDs
+// don't become additional message IDs. Also accept a single bare ID.
+func parseMessageIDs(raw string) []string {
+	if raw == "" || strings.ContainsAny(raw, "\r\n") {
+		return nil
+	}
+	var h mail.Header
+	h.Set("In-Reply-To", raw)
+	if ids, err := h.MsgIDList("In-Reply-To"); err == nil {
+		return ids
+	}
+	if id := FormatMessageID(raw); id != "" {
+		return []string{id[1 : len(id)-1]}
+	}
+	return nil
+}
+
+func (e *Email) InReplyToIDs() []string {
+	return parseMessageIDs(e.Headers.Get("In-Reply-To"))
+}
+
 // FormatReferences normalizes a whitespace-separated list of Message-IDs,
 // removing invalid or duplicate entries while preserving order.
 func FormatReferences(raw string) string {
+	if raw == "" || strings.ContainsAny(raw, "\r\n") {
+		return ""
+	}
+	ids := parseMessageIDs(raw)
+	if len(ids) == 0 {
+		// Also support lists mixing bare and bracketed IDs.
+		ids = strings.Fields(raw)
+	}
 	var formatted []string
 	seen := make(map[string]struct{})
-	for _, token := range strings.Fields(raw) {
+	for _, token := range ids {
 		id := FormatMessageID(token)
 		if id == "" {
 			continue
@@ -126,6 +155,21 @@ func FormatReferences(raw string) string {
 		formatted = append(formatted, id)
 	}
 	return strings.Join(formatted, " ")
+}
+
+// Keep only the two thread headers when parsing or reloading a message.
+func threadHeaders(inReplyTo, references string) textproto.MIMEHeader {
+	if inReplyTo == "" && references == "" {
+		return nil
+	}
+	h := textproto.MIMEHeader{}
+	if ids := parseMessageIDs(inReplyTo); len(ids) > 0 {
+		h.Set("In-Reply-To", "<"+strings.Join(ids, "> <")+">")
+	}
+	if refs := FormatReferences(references); refs != "" {
+		h.Set("References", refs)
+	}
+	return h
 }
 
 // GenerateMsgID creates an RFC-compliant Message-ID unique enough to avoid spam filters.
@@ -271,6 +315,7 @@ func NewEmailFromModel(d models.Email) *Email {
 	ret := &Email{
 		MessageId: cast.ToInt64(d.Id),
 		MsgID:     d.MsgID,
+		Headers:   threadHeaders(d.InReplyTo, d.References),
 		From: &User{
 			Name:         d.FromName,
 			EmailAddress: d.FromAddress,
@@ -304,6 +349,7 @@ func NewEmailFromReader(to []string, r io.Reader, size int) *Email {
 	if mid := m.Header.Get("Message-Id"); mid != "" {
 		ret.MsgID = strings.TrimPrefix(strings.TrimSuffix(strings.TrimSpace(mid), ">"), "<")
 	}
+	ret.Headers = threadHeaders(m.Header.Get("In-Reply-To"), m.Header.Get("References"))
 	ret.From = buildUser(m.Header.Get("From"))
 
 	smtpTo := buildUsers(to)
@@ -717,9 +763,7 @@ func (e *Email) BuildBytes(ctx *context.Context, dkim bool) []byte {
 		h.SetAddressList("Cc", cc)
 	}
 	if e.Headers != nil {
-		if inReplyTo := FormatMessageID(e.Headers.Get("In-Reply-To")); inReplyTo != "" {
-			h.Set("In-Reply-To", inReplyTo)
-		}
+		h.SetMsgIDList("In-Reply-To", e.InReplyToIDs())
 		if references := FormatReferences(e.Headers.Get("References")); references != "" {
 			h.Set("References", references)
 		}
