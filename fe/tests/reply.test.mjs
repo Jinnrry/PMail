@@ -79,6 +79,28 @@ test('admin replying to multi-recipient email prioritizes own account and keeps 
   }
 })
 
+test('domain-scoped admin replies as self and keeps other recipients in cc', () => {
+  const targets = getReplyTargets({
+    type: 0,
+    from_address: 'alice@test.com',
+    to: [{EmailAddress: 'user@example.com'}, {EmailAddress: 'admin@example.com'}],
+  }, {account: 'admin@example.com', domains: ['example.com'], is_admin: true})
+
+  assert.deepEqual(targets.replySender, {sender: 'admin', pickDomain: 'example.com'})
+  assert.deepEqual(targets.replyAllCc, ['user@example.com'])
+})
+
+test('reply all only excludes the bound address for a domain-scoped account', () => {
+  const targets = getReplyTargets({
+    type: 0,
+    from_address: 'alice@test.com',
+    to: [{EmailAddress: 'me@first.org'}, {EmailAddress: 'ME@second.org'}],
+  }, {account: 'me@second.org', domains: ['first.org', 'second.org'], is_admin: false})
+
+  assert.deepEqual(targets.replySender, {sender: 'me', pickDomain: 'second.org'})
+  assert.deepEqual(targets.replyAllCc, ['me@first.org'])
+})
+
 test('admin replying to sent email uses original from_address and targets original recipients', () => {
   const ownSent = getReplyTargets({
     type: 1,
