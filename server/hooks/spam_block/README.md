@@ -1,3 +1,17 @@
+# 模型接口版本
+
+已配置的插件默认使用 v1。下文的 CSV、旧版训练脚本、下载模型及 `token` 示例均适用于 v1。使用新版独立训练项目生成的 SavedModel 时，请在插件设置中选择 v2（配置字段 `modelVersion` 为 `v2`），并切换到配套的模型服务。插件不会在失败后改用另一种协议重发邮件。
+
+v2 发送脱敏后的主题、正文、发件和回复域名、排序去重后的链接域名、邮件字节数及附件数。域名和邮件文本仍可能涉及隐私，模型 API 应设为可信地址。请求示例如下。
+
+```json
+{"instances":[{"subject":"周会安排","body":"周五下午开会","from_domain":"example.org","reply_to_domain":"","link_domains":"example.org example.net","size":960,"attachment_count":0}]}
+```
+
+v2 需要按普通、广告、诈骗顺序返回三个和为 1 的分数。只有最高分严格超过阈值时才会改变邮件状态。广告记为 5，诈骗记为 3（删除）。阈值 100 可以只观察分数，旧默认值 20 对三分类 Softmax 没有过滤作用。请求失败或响应异常时不改变邮件状态。
+
+在 `server` 目录执行 `go test ./hooks/spam_block/... ./dto/parsemail`。可设置环境变量 `PMAIL_TEST_SERVING_URL` 为本地 v2 服务的预测接口并执行 `go test -count=1 -v ./hooks/spam_block -run TestLocalServing` 验证连接，测试只发送合成邮件。
+
 # 插件介绍
 
 使用机器学习的方式识别垃圾邮件。模型使用的是RETVec。模型参数约 200k，在我1核1G的服务器上，单次推理耗时约3秒，Mac M1上可达到毫秒级耗时。耗时上，其实可以将模型进行裁剪，转换为Tensorflow Lite模型，转换后模型的资源消耗应该更小。但是Lite模型部署比较繁琐，涉及大量C库的编译安装，过程过于复杂。另外

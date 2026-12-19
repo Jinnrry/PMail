@@ -359,5 +359,12 @@ func TestBuildBytesDropsInvalidReplyHeaders(t *testing.T) {
 	}
 	if got := m.Header.Get("References"); got != "<valid@example.com>" {
 		t.Fatalf("References = %q, want %q", got, "<valid@example.com>")
+func TestReplyToForSpamFeatures(t *testing.T) {
+	for _, key := range []string{"Reply-To", "ReplyTo"} {
+		raw := "From: alice@example.org\r\n" + key + ": Bob <bob@reply.example.net>\r\n\r\nhello"
+		mail := NewEmailFromReader(nil, strings.NewReader(raw), len(raw))
+		if len(mail.ReplyTo) != 1 || mail.ReplyTo[0].EmailAddress != "bob@reply.example.net" {
+			t.Fatalf("missing %s domain", key)
+		}
 	}
 }
