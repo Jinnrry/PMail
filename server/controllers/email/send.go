@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"github.com/Jinnrry/pmail/config"
 	"github.com/Jinnrry/pmail/db"
 	"github.com/Jinnrry/pmail/dto/parsemail"
@@ -99,75 +100,11 @@ func Send(ctx *context.Context, w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	e := &parsemail.Email{}
-
-	for _, to := range reqData.To {
-		e.To = append(e.To, &parsemail.User{
-			Name:         to.Name,
-			EmailAddress: to.Email,
-		})
+	e, err := reqData.message(ctx)
+	if err != nil {
+		response.NewErrorResponse(response.ParamsError, i18n.GetText(ctx.Lang, "att_err"), err.Error()).FPrint(w)
+		return
 	}
-
-	for _, replyTo := range reqData.ReplyTo {
-		e.ReplyTo = append(e.ReplyTo, &parsemail.User{
-			Name:         replyTo.Name,
-			EmailAddress: replyTo.Email,
-		})
-	}
-
-	for _, bcc := range reqData.Bcc {
-		e.Bcc = append(e.Bcc, &parsemail.User{
-			Name:         bcc.Name,
-			EmailAddress: bcc.Email,
-		})
-	}
-
-	for _, cc := range reqData.Cc {
-		e.Cc = append(e.Cc, &parsemail.User{
-			Name:         cc.Name,
-			EmailAddress: cc.Email,
-		})
-	}
-
-	e.From = &parsemail.User{
-		Name:         reqData.From.Name,
-		EmailAddress: reqData.From.Email,
-	}
-	if reqData.Sender.Email != "" {
-		e.Sender = &parsemail.User{
-			Name:         reqData.Sender.Name,
-			EmailAddress: reqData.Sender.Email,
-		}
-	} else {
-		e.Sender = &parsemail.User{
-			Name:         reqData.From.Name,
-			EmailAddress: reqData.From.Email,
-		}
-	}
-
-	e.Text = []byte(reqData.Text)
-	e.HTML = []byte(reqData.HTML)
-	e.Subject = reqData.Subject
-	applyReplyHeaders(e, reqData.InReplyTo, reqData.References)
-	for _, att := range reqData.Attachments {
-		att.Data = strings.TrimPrefix(att.Data, "data:")
-		infos := strings.Split(att.Data, ";")
-		contentType := infos[0]
-		content := strings.TrimPrefix(infos[1], "base64,")
-		decoded, err := base64.StdEncoding.DecodeString(content)
-		if err != nil {
-			log.WithContext(ctx).Errorf("附件解码错误！%v", err)
-			response.NewErrorResponse(response.ParamsError, i18n.GetText(ctx.Lang, "att_err"), err.Error()).FPrint(w)
-			return
-		}
-		e.Attachments = append(e.Attachments, &parsemail.Attachment{
-			Filename:    att.Name,
-			ContentType: contentType,
-			Content:     decoded,
-		})
-
-	}
-
 	log.WithContext(ctx).Debugf("插件执行--SendBefore")
 	for _, hook := range hooks.AllHooks() {
 		if hook == nil {
@@ -177,31 +114,7 @@ func Send(ctx *context.Context, w http.ResponseWriter, req *http.Request) {
 	}
 	log.WithContext(ctx).Debugf("插件执行--SendBefore End")
 
-	modelEmail := models.Email{
-		Type:         1,
-		Subject:      e.Subject,
-		ReplyTo:      json2string(e.ReplyTo),
-		FromName:     e.From.Name,
-		FromAddress:  e.From.EmailAddress,
-		To:           json2string(e.To),
-		Bcc:          json2string(e.Bcc),
-		Cc:           json2string(e.Cc),
-		Text:         sql.NullString{String: string(e.Text), Valid: true},
-		Html:         sql.NullString{String: string(e.HTML), Valid: true},
-		Sender:       json2string(e.Sender),
-		Attachments:  json2string(e.Attachments),
-		SPFCheck:     1,
-		DKIMCheck:    1,
-		SendUserID:   ctx.UserID,
-		SendDate:     time.Now(),
-		CronSendTime: time.Now(),
-		Status:       1,
-		CreateTime:   time.Now(),
-		InReplyTo:    e.Headers.Get("In-Reply-To"),
-		References:   e.Headers.Get("References"),
-		MsgID:        parsemail.GenerateMsgID(config.Instance.Domain),
-	}
-
+	modelEmail := outgoingModel(ctx, e)
 	_, err = db.Instance.Insert(&modelEmail)
 
 	if err != nil || modelEmail.Id <= 0 {
@@ -299,4 +212,104 @@ func applyReplyHeaders(e *parsemail.Email, inReplyTo string, references []string
 func json2string(d any) string {
 	by, _ := json.Marshal(d)
 	return string(by)
+}
+
+func (reqData *sendRequest) message(ctx *context.Context) (*parsemail.Email, error) {
+	e := &parsemail.Email{}
+
+	for _, to := range reqData.To {
+		e.To = append(e.To, &parsemail.User{
+			Name:         to.Name,
+			EmailAddress: to.Email,
+		})
+	}
+
+	for _, replyTo := range reqData.ReplyTo {
+		e.ReplyTo = append(e.ReplyTo, &parsemail.User{
+			Name:         replyTo.Name,
+			EmailAddress: replyTo.Email,
+		})
+	}
+
+	for _, bcc := range reqData.Bcc {
+		e.Bcc = append(e.Bcc, &parsemail.User{
+			Name:         bcc.Name,
+			EmailAddress: bcc.Email,
+		})
+	}
+
+	for _, cc := range reqData.Cc {
+		e.Cc = append(e.Cc, &parsemail.User{
+			Name:         cc.Name,
+			EmailAddress: cc.Email,
+		})
+	}
+
+	e.From = &parsemail.User{
+		Name:         reqData.From.Name,
+		EmailAddress: reqData.From.Email,
+	}
+	if reqData.Sender.Email != "" {
+		e.Sender = &parsemail.User{
+			Name:         reqData.Sender.Name,
+			EmailAddress: reqData.Sender.Email,
+		}
+	} else {
+		e.Sender = &parsemail.User{
+			Name:         reqData.From.Name,
+			EmailAddress: reqData.From.Email,
+		}
+	}
+
+	e.Text = []byte(reqData.Text)
+	e.HTML = []byte(reqData.HTML)
+	e.Subject = reqData.Subject
+	applyReplyHeaders(e, reqData.InReplyTo, reqData.References)
+	for _, att := range reqData.Attachments {
+		att.Data = strings.TrimPrefix(att.Data, "data:")
+		contentType, content, ok := strings.Cut(att.Data, ";base64,")
+		if !ok {
+			return nil, errors.New("invalid attachment")
+		}
+		decoded, err := base64.StdEncoding.DecodeString(content)
+		if err != nil {
+			log.WithContext(ctx).Errorf("附件解码错误！%v", err)
+			return nil, err
+		}
+		e.Attachments = append(e.Attachments, &parsemail.Attachment{
+			Filename:    att.Name,
+			ContentType: contentType,
+			Content:     decoded,
+		})
+
+	}
+
+	return e, nil
+}
+
+func outgoingModel(ctx *context.Context, e *parsemail.Email) models.Email {
+	return models.Email{
+		Type:         1,
+		Subject:      e.Subject,
+		ReplyTo:      json2string(e.ReplyTo),
+		FromName:     e.From.Name,
+		FromAddress:  e.From.EmailAddress,
+		To:           json2string(e.To),
+		Bcc:          json2string(e.Bcc),
+		Cc:           json2string(e.Cc),
+		Text:         sql.NullString{String: string(e.Text), Valid: true},
+		Html:         sql.NullString{String: string(e.HTML), Valid: true},
+		Sender:       json2string(e.Sender),
+		Attachments:  json2string(e.Attachments),
+		SPFCheck:     1,
+		DKIMCheck:    1,
+		SendUserID:   ctx.UserID,
+		SendDate:     time.Now(),
+		CronSendTime: time.Now(),
+		Status:       1,
+		CreateTime:   time.Now(),
+		InReplyTo:    e.Headers.Get("In-Reply-To"),
+		References:   e.Headers.Get("References"),
+		MsgID:        parsemail.GenerateMsgID(config.Instance.Domain),
+	}
 }

@@ -1,416 +1,239 @@
-<template>
-  <div class="mail-detail-container">
-    <div class="mail-detail-header">
-      <el-button @click="$router.back()" plain class="back-btn">
-        <el-icon><Back /></el-icon>
-      </el-button>
-      <div class="action-buttons">
-        <el-button type="primary" plain class="reply-btn" @click="handleReply('reply')" v-if="canReply">
-          <el-icon><ChatLineRound /></el-icon> {{ lang.reply }}
-        </el-button>
-        <el-button plain class="reply-btn" @click="handleReply('replyAll')" v-if="canReplyAll">
-          <el-icon><ChatDotRound /></el-icon> {{ lang.reply_all }}
-        </el-button>
-        <el-button plain @click="handleDelete">
-          <el-icon><Delete /></el-icon>
-        </el-button>
-      </div>
-    </div>
-
-    <div class="mail-detail-content">
-      <h1 class="mail-subject">{{ detailData.subject }}</h1>
-      
-      <div class="mail-meta-card">
-        <div class="meta-left">
-          <div class="avatar-placeholder">
-            {{ getInitial(detailData.from_name || detailData.from_address) }}
-          </div>
-          <div class="meta-info">
-            <div class="sender-line">
-              <span class="sender-name">{{ detailData.from_name !== '' ? detailData.from_name : detailData.from_address }}</span>
-              <span class="sender-email" v-if="detailData.from_name !== ''">&lt;{{ detailData.from_address }}&gt;</span>
-            </div>
-            <div class="receivers-line">
-              <span class="meta-label">{{ lang.to }}:</span>
-              <span v-for="(to, index) in tos" :key="index" class="receiver-chip">
-                {{ to.Name !== '' ? to.Name : to.EmailAddress }}<span v-if="index < tos.length - 1">, </span>
-              </span>
-              <span v-if="showCC" class="cc-section">
-                <span class="meta-label">{{ lang.cc }}:</span>
-                <span v-for="(item, index) in ccs" :key="'cc'+index" class="receiver-chip">
-                  {{ item.Name !== '' ? item.Name : item.EmailAddress }}<span v-if="index < ccs.length - 1">, </span>
-                </span>
-              </span>
-            </div>
-          </div>
-        </div>
-        <div class="meta-right">
-          <div class="mail-date">{{ formatDetailDate(detailData.send_date) }}</div>
-        </div>
-      </div>
-
-      <el-divider class="custom-divider"/>
-
-      <div class="mail-body">
-        <div class="body-text" v-if="!detailData.html">
-          {{ detailData.text }}
-        </div>
-        <MailBodyFrame v-else :html="detailData.html" />
-      </div>
-
-      <div v-if="detailData.attachments && detailData.attachments.length > 0" class="attachments-section">
-        <el-divider class="custom-divider"/>
-        <div class="attachments-title">{{ lang.attachment }} ({{ detailData.attachments.length }})</div>
-        <div class="attachments-list">
-          <a class="attachment-card" v-for="item in detailData.attachments" :key="item.Index" :href="'/attachments/download/' + detailData.id + '/' + item.Index">
-            <div class="att-icon"><el-icon><Document/></el-icon></div>
-            <div class="att-name">{{ item.Filename }}</div>
-            <div class="att-download"><el-icon><Download/></el-icon></div>
-          </a>
-        </div>
-      </div>
-    </div>
-  </div>
-</template>
-
 <script setup>
-import {computed, ref} from 'vue'
-import {useRoute, useRouter} from 'vue-router'
-import {Document, Back, Delete, Download, ChatLineRound, ChatDotRound} from '@element-plus/icons-vue';
-import {ElMessage, ElMessageBox} from 'element-plus';
-import lang from '../i18n/i18n';
-import {http} from "@/utils/axios";
-import useGroupStore from '../stores/group';
-import {useGlobalStatusStore} from '@/stores/useGlobalStatusStore';
-import {getReplyTargets} from '@/utils/reply';
-import MailBodyFrame from '../components/MailBodyFrame.vue';
-
-const route = useRoute()
-const router = useRouter()
-const groupStore = useGroupStore()
-const globalStatus = useGlobalStatusStore()
-const detailData = ref({
-  attachments: []
+import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { useGlobalStatusStore } from '@/stores/useGlobalStatusStore'
+import lang from '@/i18n/i18n'
+import { getReplyTargets, parseAddressList } from '@/utils/reply'
+import { mailAPI, identity, dateLabel } from '@/utils/mail'
+import MailBodyFrame from '@/components/MailBodyFrame.vue'
+import PMIcon from '@/components/PMIcon.vue'
+import IconButton from '@/components/IconButton.vue'
+import MoveMenu from '@/components/MoveMenu.vue'
+const props = defineProps({
+  id: Number,
+  preview: Boolean,
+  row: Object,
+  position: Number,
+  total: Number,
+  focused: Boolean,
+  trash: Boolean,
 })
-
-const tos = ref([])
-const ccs = ref([])
-const showCC = ref(false)
-const replyTargets = computed(() => getReplyTargets(detailData.value, globalStatus.userInfos))
-const canReply = computed(() => Boolean(detailData.value.id) && replyTargets.value.to.length > 0)
-const canReplyAll = computed(() => canReply.value && replyTargets.value.replyAllCc.length > 0)
-
-http.post("/api/email/detail", {id: parseInt(route.params.id)}).then(res => {
-  detailData.value = res.data || {}
-  detailData.value.attachments = res.data.attachments || [];
-  
-  if (res.data.to && res.data.to !== "") {
-    try {
-      tos.value = JSON.parse(res.data.to)
-    } catch {
-      // Keep list empty
-    }
-  }
-  if (res.data.cc && res.data.cc !== "") {
-    try {
-      ccs.value = JSON.parse(res.data.cc)
-    } catch {
-      // Keep CC list empty
-    }
-  }
-  showCC.value = ccs.value && ccs.value.length > 0
-})
-
-const getInitial = (name) => {
-  if (!name) return '?';
-  return name.charAt(0).toUpperCase();
+const emit = defineEmits(['opened', 'step', 'move', 'mark', 'star', 'remove', 'focus'])
+const router = useRouter(),
+  status = useGlobalStatusStore()
+const detail = ref(),
+  error = ref(''),
+  expanded = ref(false)
+const sender = computed(() => identity(detail.value.from_name, detail.value.from_address))
+const targets = computed(() => getReplyTargets(detail.value, status.userInfos))
+const names = computed(() =>
+  parseAddressList(detail.value.to)
+    .map((p) => p.name || p.email)
+    .join(', '),
+)
+const draft = computed(() => props.row?.status === 4 && detail.value.status === 4)
+const read = computed(() => props.row?.is_read ?? true)
+function addresses(raw) {
+  return parseAddressList(raw)
+    .map((p) => (p.name ? `${p.name} <${p.email}>` : p.email))
+    .join(', ')
 }
-
-const formatDetailDate = (dateStr) => {
-  if (!dateStr) return "";
-  const d = new Date(dateStr);
-  return d.toLocaleString([], {
-    year: 'numeric', month: 'short', day: 'numeric',
-    hour: '2-digit', minute:'2-digit'
-  });
+function compose(mode) {
+  const query = mode === 'draft' ? { draftId: props.id } : { replyId: props.id, mode }
+  router.push({ name: 'editer', query })
 }
-
-const handleReply = (mode) => {
-  const id = detailData.value.id || parseInt(route.params.id, 10);
-  if (!id) return;
-  router.push({
-    name: 'editer',
-    query: {
-      replyId: String(id),
-      mode
-    }
-  });
-}
-
-const handleDelete = () => {
-  const id = detailData.value.id || parseInt(route.params.id);
-  if (!id) return;
-
-  let tag = groupStore.tag;
-  if (!tag) {
-    tag = '{"type":0,"status":-1}';
+function fileInfo(file) {
+  const ext = file.Filename?.split('.').pop().toUpperCase().slice(0, 4) || 'FILE'
+  const size = file.Size || 0
+  return {
+    ext,
+    color: { PDF: '#f25656', XLSX: '#16ad77', DOCX: '#407ff4', ZIP: '#eba033' }[ext] || '#6886b1',
+    size:
+      size < 1024
+        ? size + ' B'
+        : size < 1048576
+          ? (size / 1024).toFixed(1) + ' KB'
+          : (size / 1048576).toFixed(1) + ' MB',
   }
-
-  let forcedDel = false;
+}
+let request = 0
+async function load() {
+  const current = ++request,
+    id = props.id,
+    preview = props.preview
+  if (detail.value?.id !== id) detail.value = null
+  expanded.value = false
+  error.value = ''
   try {
-    const groupTag = JSON.parse(tag);
-    forcedDel = groupTag.status === 3;
+    const data = await mailAPI('detail', { id, preview })
+    if (!preview) emit('opened', id)
+    if (current !== request) return
+    if (!data?.id) throw new Error(lang.fail)
+    detail.value = data
   } catch (e) {
-    forcedDel = false;
+    if (current === request) error.value = e.message || lang.fail
   }
-
-  ElMessageBox.confirm(lang.del_email_confirm, 'Warning', {
-    confirmButtonText: 'OK',
-    cancelButtonText: 'Cancel',
-    type: 'warning',
-  }).then(() => {
-    http.post("/api/email/del", {ids: [id], forcedDel}).then(res => {
-      if (res.errorNo === 0) {
-        ElMessage.success('Deleted successfully');
-        router.push({name: 'list'});
-      } else {
-        ElMessage.error(res.errorMsg);
-      }
-    });
-  }).catch(() => {});
 }
+watch(() => [props.id, props.preview], load, { immediate: true })
 </script>
-
+<template>
+  <article class="reader">
+    <header class="bar">
+      <div class="tools">
+        <IconButton
+          class="back"
+          name="ArrowLeft"
+          :label="lang.back"
+          @click="router.replace({ name: 'list' })"
+        />
+        <IconButton
+          :name="read ? 'Mail' : 'MailOpen'"
+          :label="read ? lang.markUnread : lang.mark_read"
+          @click="emit('mark', read)"
+        />
+        <MoveMenu @move="emit('move', $event)" />
+        <IconButton
+          name="Trash2"
+          :label="trash ? lang.permanent : lang.delete"
+          @click="emit('remove')"
+        />
+        <i></i>
+        <el-dropdown trigger="click" :disabled="!detail">
+          <IconButton name="MoreHorizontal" :label="lang.more" />
+          <template #dropdown
+            ><el-dropdown-menu>
+              <el-dropdown-item
+                v-if="detail?.from_address"
+                @click="status.settings('rules', detail.from_address)"
+                >{{ lang.new_rule }}</el-dropdown-item
+              >
+              <el-dropdown-item @click="compose('forward')">{{ lang.forward }}</el-dropdown-item>
+            </el-dropdown-menu></template
+          >
+        </el-dropdown>
+      </div>
+      <div class="tools">
+        <small class="position" v-if="position >= 0">{{ position + 1 }} / {{ total }}</small>
+        <IconButton
+          name="ChevronLeft"
+          :label="lang.prior"
+          :disabled="position < 1"
+          @click="emit('step', -1)"
+        />
+        <IconButton
+          name="ChevronRight"
+          :label="lang.following"
+          :disabled="position < 0 || position >= total - 1"
+          @click="emit('step', 1)"
+        />
+        <i class="fullscreen"></i
+        ><IconButton
+          class="fullscreen"
+          :name="focused ? 'Minimize2' : 'Maximize2'"
+          :label="focused ? lang.collapse : lang.expand"
+          @click="emit('focus')"
+        />
+      </div>
+    </header>
+    <div class="empty" v-if="error">
+      <h3>{{ error }}</h3>
+      <button class="link" @click="load">{{ lang.retry }}</button>
+    </div>
+    <div class="reading" v-else-if="detail" :key="'message-' + id">
+      <div class="letter">
+        <div class="heading">
+          <h2>{{ detail.subject || lang.noSubject }}</h2>
+          <IconButton
+            v-if="row"
+            name="Star"
+            :class="{ lit: row.starred }"
+            :label="row.starred ? lang.unstar : lang.star"
+            :size="21"
+            @click="emit('star', row)"
+          />
+        </div>
+        <div class="sender">
+          <div class="sender-meta">
+            <div :title="detail.from_address">
+              <b class="cut">{{ sender.label }}</b
+              ><span v-if="sender.email" class="cut">&lt;{{ sender.email }}&gt;</span>
+            </div>
+            <button class="to" :aria-expanded="expanded" @click="expanded = !expanded">
+              <span class="cut">{{ lang.sendTo }} {{ names || lang.noTo }}</span
+              ><PMIcon name="ChevronDown" :size="14" />
+            </button>
+          </div>
+          <time :title="detail.send_date">{{ dateLabel(detail.send_date) }}</time>
+        </div>
+        <div v-if="expanded" class="address-info">
+          <p>{{ lang.sender }} · {{ detail.from_address }}</p>
+          <p>{{ lang.to }} · {{ addresses(detail.to) }}</p>
+          <p v-if="addresses(detail.cc)">{{ lang.cc }} · {{ addresses(detail.cc) }}</p>
+          <p>{{ lang.date }} · {{ detail.send_date }}</p>
+        </div>
+        <p v-if="row?.dangerous || detail.error" class="warning">
+          <PMIcon name="ShieldAlert" />{{ detail.error || lang.dangerous }}
+        </p>
+        <MailBodyFrame v-if="detail.html" :preview="preview" :html="detail.html" />
+        <div v-else class="body">{{ detail.text }}</div>
+        <section class="attachments" v-if="detail.attachments?.length">
+          <div class="files-label">
+            <PMIcon name="Paperclip" :size="16" />{{ lang.attachment }} ({{ detail.attachments.length }})
+          </div>
+          <div class="files">
+            <a
+              class="file"
+              v-for="file in detail.attachments"
+              :key="file.Index"
+              :href="'/attachments/download/' + id + '/' + file.Index"
+              :title="file.Filename"
+              :download="file.Filename"
+            >
+              <span class="paper" :style="{ '--file': fileInfo(file).color }">{{
+                fileInfo(file).ext
+              }}</span>
+              <span class="stack"
+                ><strong>{{ file.Filename }}</strong
+                ><small>{{ fileInfo(file).size }}</small></span
+              ><PMIcon name="Download" :size="17" />
+            </a>
+          </div>
+        </section>
+        <div class="responses action-buttons">
+          <button v-if="draft" class="btn primary" @click="compose('draft')">
+            <PMIcon name="PenSquare" />{{ lang.editDraft }}
+          </button>
+          <template v-else>
+            <button v-if="targets.to.length" class="btn primary reply-btn" @click="compose('reply')">
+              <PMIcon name="Reply" />{{ lang.reply }}
+            </button>
+            <button
+              v-if="targets.to.length && targets.replyAllCc.length"
+              class="btn reply-btn"
+              @click="compose('replyAll')"
+            >
+              <PMIcon name="ReplyAll" />{{ lang.reply_all }}
+            </button>
+            <button class="btn" @click="compose('forward')">
+              <PMIcon name="Forward" />{{ lang.forward }}
+            </button>
+          </template>
+        </div>
+      </div>
+    </div>
+    <div v-else class="reading" v-loading="true"></div>
+  </article>
+</template>
 <style scoped>
-.mail-detail-container {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  background: var(--pm-surface-glass);
-  border-radius: var(--pm-radius-xl);
-  box-shadow: var(--pm-shadow-md);
-  border: 1px solid var(--pm-glass-border);
-  backdrop-filter: blur(18px);
-  overflow: hidden;
-  animation: pm-rise-in 0.34s var(--pm-ease-out);
+.address-info {
+  padding: 14px 18px;
+  background: var(--grey);
+  color: var(--sub);
+  border-radius: 10px;
+  margin-bottom: 20px;
+  line-height: 1.9;
 }
-
-.mail-detail-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16px 24px;
-  border-bottom: 1px solid var(--pm-border-color);
-  background: var(--pm-surface-glass-soft);
-}
-
-.back-btn {
-  border-radius: 12px;
-  font-size: 16px;
-  padding: 8px 10px;
-  transition: transform 0.2s var(--pm-ease-out);
-}
-
-.back-btn:hover {
-  transform: translateY(-1px);
-}
-
-.action-buttons {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.responses {
   flex-wrap: wrap;
-}
-
-.action-buttons .el-button {
-  border-radius: 12px;
-  font-size: 16px;
-  margin-left: 0;
-  transition: transform 0.2s var(--pm-ease-out);
-}
-
-.action-buttons .reply-btn {
-  font-size: 14px;
-}
-
-.action-buttons .el-button:hover {
-  transform: translateY(-1px);
-}
-
-.mail-detail-content {
-  flex-grow: 1;
-  overflow-y: auto;
-  padding: 28px 30px;
-}
-
-.mail-subject {
-  font-size: 36px;
-  font-weight: 600;
-  color: var(--pm-text-primary);
-  margin: 0 0 22px 0;
-  line-height: 1.3;
-  letter-spacing: -0.02em;
-}
-
-.mail-meta-card {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 18px;
-  padding: 16px 18px;
-  border-radius: var(--pm-radius-lg);
-  border: 1px solid var(--pm-border-color);
-  background: var(--pm-surface-glass);
-}
-
-.meta-left {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-.avatar-placeholder {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, var(--pm-primary-light-3), var(--pm-primary-color));
-  color: white;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  font-size: 20px;
-  font-weight: 600;
-  flex-shrink: 0;
-}
-
-.sender-line {
-  margin-bottom: 4px;
-}
-
-.sender-name {
-  font-weight: 600;
-  font-size: 16px;
-  color: var(--pm-text-primary);
-  margin-right: 8px;
-}
-
-.sender-email {
-  color: var(--pm-text-secondary);
-  font-size: 14px;
-}
-
-.receivers-line {
-  font-size: 13px;
-  color: var(--pm-text-secondary);
-}
-
-.meta-label {
-  color: var(--pm-text-muted);
-  margin-right: 4px;
-}
-
-.cc-section {
-  margin-left: 12px;
-}
-
-.meta-right {
-  color: var(--pm-text-secondary);
-  font-size: 14px;
-}
-
-.custom-divider {
-  margin: 10px 0 26px 0;
-}
-
-.mail-body {
-  font-size: 16px;
-  line-height: 1.7;
-  color: var(--pm-text-primary);
-  min-height: 200px;
-}
-
-.body-text {
-  white-space: pre-wrap;
-}
-
-.attachments-section {
-  margin-top: 32px;
-}
-
-.attachments-title {
-  font-size: 15px;
-  font-weight: 600;
-  margin-bottom: 16px;
-  color: var(--pm-text-primary);
-}
-
-.attachments-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-}
-
-.attachment-card {
-  display: flex;
-  align-items: center;
-  padding: 12px 16px;
-  border: 1px solid var(--pm-border-color);
-  border-radius: 14px;
-  background-color: var(--pm-surface-muted);
-  transition: transform 0.2s var(--pm-ease-out), box-shadow 0.2s var(--pm-ease-out), border-color 0.2s;
-  min-width: 200px;
-  max-width: 300px;
-}
-
-.attachment-card:hover {
-  border-color: var(--pm-primary-color);
-  background-color: var(--pm-bg-hover);
-  box-shadow: var(--pm-shadow-sm);
-  transform: translateY(-1px);
-}
-
-.att-icon {
-  font-size: 24px;
-  color: var(--pm-text-secondary);
-  margin-right: 12px;
-}
-
-.att-name {
-  flex-grow: 1;
-  font-size: 14px;
-  color: var(--pm-text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  margin-right: 12px;
-}
-
-.att-download {
-  color: var(--pm-primary-color);
-  font-size: 18px;
-}
-
-@media (max-width: 768px) {
-  .mail-detail-header {
-    padding: 12px 16px;
-  }
-  .mail-detail-content {
-    padding: 20px 16px;
-  }
-  .mail-subject {
-    font-size: 22px;
-  }
-  .mail-meta-card {
-    flex-direction: column;
-    gap: 12px;
-  }
-  .meta-right {
-    padding-left: 64px; /* align with text */
-  }
-  .avatar-placeholder {
-    width: 40px;
-    height: 40px;
-    font-size: 16px;
-  }
 }
 </style>

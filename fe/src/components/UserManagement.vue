@@ -1,69 +1,87 @@
 <template>
-  <div class="settings-card">
-    <div class="settings-header">
-      <h3>{{ lang.account_management }}</h3>
-      <p class="settings-desc">{{ lang.account_management_desc }}</p>
+  <section class="user-settings">
+    <div class="panel-heading">
+      <div>
+        <h2>{{ lang.user_management }}</h2>
+        <p>{{ lang.userIntro }}</p>
+      </div>
+      <button class="btn primary new-btn" @click="createUser">
+        <PMIcon name="Plus" :size="16" />{{ lang.newUser }}
+      </button>
     </div>
-
-    <div class="table-container">
-      <el-table :data="userList" class="modern-table" style="width: 100%">
-        <el-table-column label="ID" prop="ID" width="80"/>
-        <el-table-column :label="lang.account" prop="Account" min-width="150" show-overflow-tooltip/>
-        <el-table-column :label="lang.user_name" prop="Name" min-width="120" show-overflow-tooltip/>
-        <el-table-column :label="lang.disabled" prop="Disabled" width="120">
-          <template #default="scope">
-            <el-tag :type="scope.row.Disabled === 1 ? 'info' : 'success'" size="small" effect="plain" class="status-tag">
-              {{ scope.row.Disabled === 1 ? lang.disabled : lang.enabled }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column align="right" width="100">
-          <template #header>
-            <el-button type="primary" size="small" @click="createUser" class="new-btn" plain>
-              <el-icon><Plus/></el-icon> New
-            </el-button>
-          </template>
-          <template #default="scope">
-            <el-button size="small" type="primary" text bg @click="handleEdit(scope.$index, scope.row)" class="action-btn">
-              Edit
-            </el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-    </div>
-
-    <div class="pagination-wrapper">
-      <el-pagination 
-        v-model:current-page="currentPage" 
-        small 
-        background 
+    <ul class="settings-list" :aria-label="lang.user_management">
+      <li v-for="user in userList" :key="user.ID" class="settings-item user-item">
+        <span
+          class="initial"
+          aria-hidden="true"
+          :style="{ '--accent': colors[user.ID % colors.length] }"
+          >{{ (user.Name || user.Account)?.[0]?.toUpperCase() }}</span
+        >
+        <div class="user-info" :title="'ID ' + user.ID">
+          <strong>{{ user.Name || user.Account }}</strong>
+          <small v-if="user.Name && user.Name !== user.Account">{{ user.Account }}</small>
+        </div>
+        <span class="account-status" :class="{ inactive: user.Disabled === 1 }">
+          {{
+            user.Disabled === 1 ? lang.inactiveAccount : user.IsAdmin ? lang.admin : lang.activeAccount
+          }}
+        </span>
+        <IconButton
+          name="Pencil"
+          :size="16"
+          :label="lang.editUser + ' · ' + user.Account"
+          @click="handleEdit(user)"
+        />
+      </li>
+      <li v-if="!userList.length" class="settings-empty">{{ lang.noUsers }}</li>
+    </ul>
+    <div class="pagination-wrapper" v-if="totalPage > 1">
+      <el-pagination
+        v-model:current-page="currentPage"
+        size="small"
+        :pager-count="5"
         layout="prev, pager, next"
-        :page-count="totalPage" 
+        :page-count="totalPage"
         @current-change="reflushList"
       />
     </div>
-
-    <el-dialog v-model="userInfoDialog" :title="title" width="450px" class="premium-dialog">
+    <el-dialog
+      v-model="userInfoDialog"
+      :title="title"
+      width="min(450px, calc(100vw - 28px))"
+      align-center
+      append-to-body
+      class="premium-dialog"
+    >
       <div class="dialog-content">
         <el-form label-position="top">
           <el-form-item :label="lang.account">
-            <el-input :disabled="editModel === 'edit'" v-model="editUserInfo.account" placeholder="username or user@domain"/>
+            <el-input
+              :disabled="editModel === 'edit'"
+              v-model="editUserInfo.account"
+              placeholder="username or user@domain"
+            />
           </el-form-item>
 
           <el-form-item :label="lang.user_name">
-            <el-input v-model="editUserInfo.name"/>
+            <el-input v-model="editUserInfo.name" />
           </el-form-item>
 
           <el-form-item :label="lang.password">
-            <el-input :placeholder="lang.resetPwd" v-model="editUserInfo.password" type="password" show-password/>
+            <el-input
+              :placeholder="lang.resetPwd"
+              v-model="editUserInfo.password"
+              type="password"
+              show-password
+            />
           </el-form-item>
 
           <el-form-item>
             <div class="status-switch">
-              <span class="switch-label">Status</span>
-              <el-switch 
-                v-model="editUserInfo.disabled" 
-                class="ml-2" 
+              <span class="switch-label">{{ lang.accountStatus }}</span>
+              <el-switch
+                v-model="editUserInfo.disabled"
+                class="ml-2"
                 :active-text="lang.disabled"
                 :inactive-text="lang.enabled"
                 active-color="#ef4444"
@@ -75,60 +93,63 @@
       </div>
       <template #footer>
         <span class="dialog-footer">
-          <el-button @click="userInfoDialog = false">Cancel</el-button>
-          <el-button type="primary" @click="submit">Confirm</el-button>
+          <el-button @click="userInfoDialog = false">{{ lang.cancel }}</el-button>
+          <el-button type="primary" @click="submit">{{ lang.confirm }}</el-button>
         </span>
       </template>
     </el-dialog>
-  </div>
+  </section>
 </template>
 
 <script setup>
-import {reactive, ref} from 'vue'
-import lang from '../i18n/i18n';
-import {http} from "@/utils/axios";
-import {ElNotification} from "element-plus";
-import {Plus} from "@element-plus/icons-vue";
+import { reactive, ref } from 'vue'
+import lang from '../i18n/i18n'
+import { http } from '@/utils/axios'
+import { ElNotification } from 'element-plus'
+import PMIcon from './PMIcon.vue'
+import IconButton from './IconButton.vue'
+
+const colors = ['#237e78', '#b45142', '#ad661a', '#2867d5', '#875cc4']
 
 const userList = reactive([])
 const currentPage = ref(1)
 const totalPage = ref(1)
 const userInfoDialog = ref(false)
-const editModel = ref("edit")
+const editModel = ref('edit')
 const editUserInfo = reactive({
-  "account": "",
-  "name": "",
-  "password": "",
-  "disabled": false
+  account: '',
+  name: '',
+  password: '',
+  disabled: false,
 })
 const title = ref(lang.editUser)
 
 const reflushList = function () {
-  http.post('/api/user/list', {"current_page": currentPage.value, "page_size": 10}).then(res => {
+  http.post('/api/user/list', { current_page: currentPage.value, page_size: 10 }).then((res) => {
     userList.length = 0
     totalPage.value = res.data.total_page
-    if (res.data["list"]) {
-      userList.push(...res.data["list"])
+    if (res.data['list']) {
+      userList.push(...res.data['list'])
     }
   })
 }
 
-const handleEdit = function (idx, row) {
+const handleEdit = function (row) {
   editUserInfo.account = row.Account
   editUserInfo.name = row.Name
   editUserInfo.disabled = row.Disabled === 1
-  editUserInfo.password = ""
-  editModel.value = "edit"
+  editUserInfo.password = ''
+  editModel.value = 'edit'
   title.value = lang.editUser
   userInfoDialog.value = true
 }
 
 const createUser = function () {
-  editUserInfo.account = ""
-  editUserInfo.name = ""
+  editUserInfo.account = ''
+  editUserInfo.name = ''
   editUserInfo.disabled = false
-  editUserInfo.password = ""
-  editModel.value = "create"
+  editUserInfo.password = ''
+  editModel.value = 'create'
   title.value = lang.newUser
   userInfoDialog.value = true
 }
@@ -136,18 +157,18 @@ const createUser = function () {
 const submit = function () {
   if (editModel.value === 'edit') {
     let newData = {
-      "account": editUserInfo.account,
-      "username": editUserInfo.name,
-      "disabled": editUserInfo.disabled ? 1 : 0
+      account: editUserInfo.account,
+      username: editUserInfo.name,
+      disabled: editUserInfo.disabled ? 1 : 0,
     }
-    if (editUserInfo.password !== "") {
-      newData["password"] = editUserInfo.password
+    if (editUserInfo.password !== '') {
+      newData['password'] = editUserInfo.password
     }
 
-    http.post('/api/user/edit', newData).then(res => {
+    http.post('/api/user/edit', newData).then((res) => {
       ElNotification({
         title: res.errorNo === 0 ? lang.succ : lang.fail,
-        message: res.errorNo === 0 ? "" : (res.errorMsg || res.data),
+        message: res.errorNo === 0 ? '' : res.errorMsg || res.data,
         type: res.errorNo === 0 ? 'success' : 'error',
       })
       if (res.errorNo === 0) {
@@ -157,16 +178,16 @@ const submit = function () {
     })
   } else {
     let newData = {
-      "account": editUserInfo.account,
-      "username": editUserInfo.name,
-      "disabled": editUserInfo.disabled ? 1 : 0,
-      "password": editUserInfo.password
+      account: editUserInfo.account,
+      username: editUserInfo.name,
+      disabled: editUserInfo.disabled ? 1 : 0,
+      password: editUserInfo.password,
     }
 
-    http.post('/api/user/create', newData).then(res => {
+    http.post('/api/user/create', newData).then((res) => {
       ElNotification({
         title: res.errorNo === 0 ? lang.succ : lang.fail,
-        message: res.errorNo === 0 ? "" : (res.errorMsg || res.data),
+        message: res.errorNo === 0 ? '' : res.errorMsg || res.data,
         type: res.errorNo === 0 ? 'success' : 'error',
       })
       if (res.errorNo === 0) {
@@ -181,60 +202,56 @@ reflushList()
 </script>
 
 <style scoped>
-.settings-card {
-  padding: 0;
+.user-item {
+  grid-template-columns: 38px minmax(0, 1fr) auto 34px;
 }
-
-.settings-header {
-  margin-bottom: 24px;
+.user-item .initial {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 13%, var(--paper));
 }
-
-.settings-header h3 {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--pm-text-primary);
-  margin: 0 0 8px 0;
+.account-status {
+  background: color-mix(in srgb, var(--green) 12%, var(--paper));
+  color: var(--green);
+  padding: 4px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
 }
-
-.settings-desc {
-  font-size: 14px;
-  color: var(--pm-text-secondary);
-  margin: 0;
+.account-status.inactive {
+  background: var(--grey);
+  color: var(--sub);
 }
-
-.table-container {
-  border: 1px solid var(--pm-border-color);
-  border-radius: var(--pm-radius-sm);
-  overflow: hidden;
-  margin-bottom: 24px;
-}
-
-.modern-table :deep(th.el-table__cell) {
-  background-color: var(--pm-bg-secondary);
-  color: var(--pm-text-secondary);
-  font-weight: 600;
-}
-
-.status-tag {
-  border-radius: var(--pm-radius-sm);
-}
-
-.new-btn {
-  border-radius: var(--pm-radius-sm);
-}
-
-.action-btn {
-  border-radius: var(--pm-radius-sm);
-  padding: 4px 12px;
-}
-
 .pagination-wrapper {
   margin-top: 20px;
   display: flex;
   justify-content: center;
 }
+@media (prefers-color-scheme: dark) {
+  .user-item .initial {
+    color: color-mix(in srgb, var(--accent), white 48%);
+    background: color-mix(in srgb, var(--accent) 30%, var(--paper));
+  }
+}
+@container panel (max-width:480px) {
+  .user-item {
+    grid-template-columns: 32px minmax(0, 1fr) 40px;
+  }
+  .user-item .initial {
+    width: 32px;
+    height: 32px;
+    font-size: 14px;
+    align-self: start;
+  }
+  .user-item .ib {
+    grid-area: 1/3/3/4;
+  }
+  .account-status {
+    grid-column: 2;
+    justify-self: start;
+    padding: 2px 8px;
+  }
+}
 
-/* Dialog Styles */
 .premium-dialog :deep(.el-dialog__header) {
   border-bottom: 1px solid var(--pm-border-color);
   padding-bottom: 16px;

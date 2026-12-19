@@ -2,6 +2,7 @@ package list
 
 import (
 	"fmt"
+	"github.com/Jinnrry/pmail/config"
 	"github.com/Jinnrry/pmail/consts"
 	"github.com/Jinnrry/pmail/db"
 	"github.com/Jinnrry/pmail/dto"
@@ -45,55 +46,74 @@ func genSQL(ctx *context.Context, count bool, tagInfo dto.SearchTag, keyword str
 	} else if pop3List {
 		sql += `e.id,e.size from email e left join user_email ue on e.id=ue.email_id where ue.user_id = ? `
 	} else {
-		sql += `e.*,ue.is_read from email e left join user_email ue on e.id=ue.email_id where ue.user_id = ? `
+		// Keep message HTML and attachment payloads out of paginated summaries.
+		recipientColumn := `e."to"`
+		if config.Instance.DbType == config.DBTypeMySQL {
+			recipientColumn = "e.`to`"
+		}
+		sql += `e.id,e.type,e.status,e.subject,e.from_name,e.from_address,e.sender,` + recipientColumn + `,
+        e.send_date,e.spf_check,e.dkim_check,e.error,substr(e.text,1,240) as text,
+        case when e.attachments is not null and e.attachments not in ('','[]','null') then 1 else 0 end as has_attachments,
+        ue.is_read,ue.starred,ue.group_id as folder,ue.status as mailbox_status from email e left join user_email ue on e.id=ue.email_id where ue.user_id = ? `
 	}
 
-	if tagInfo.Status != -1 {
-		switch tagInfo.Status {
-		case consts.EmailStatusDel:
-			sql += " and (ue.status =? or ue.group_id=?) "
-			sqlParams = append(sqlParams, tagInfo.Status, models.Deleted)
-		case consts.EmailStatusDrafts:
-			sql += " and (ue.status =? or ue.group_id=?) "
-			sqlParams = append(sqlParams, tagInfo.Status, models.Drafts)
-		case consts.EmailStatusJunk:
-			sql += " and (ue.status =? or ue.group_id=?) "
-			sqlParams = append(sqlParams, tagInfo.Status, models.Junk)
+	if tagInfo.Unread {
+		sql += " and ue.is_read=0"
+	}
+	if tagInfo.HasAttachments {
+		sql += " and e.attachments is not null and e.attachments not in ('','[]','null')"
+	}
+	if tagInfo.Starred {
+		sql += " and ue.starred=1 and ue.status<>3"
+	} else {
+		if tagInfo.Status != -1 {
+			switch tagInfo.Status {
+			case consts.EmailStatusDel:
+				sql += " and (ue.status =? or ue.group_id=?) "
+				sqlParams = append(sqlParams, tagInfo.Status, models.Deleted)
+			case consts.EmailStatusDrafts:
+				sql += " and (ue.status =? or ue.group_id=?) "
+				sqlParams = append(sqlParams, tagInfo.Status, models.Drafts)
+			case consts.EmailStatusJunk:
+				sql += " and (ue.status =? or ue.group_id=?) "
+				sqlParams = append(sqlParams, tagInfo.Status, models.Junk)
+			}
+
+		} else if tagInfo.Status == -1 {
+			if tagInfo.Type != 1 {
+				sql += " and ue.status = 0"
+			} else {
+				// 发件箱不展示已删除的邮件
+				sql += " and ue.status != 3"
+			}
 		}
 
-	} else if tagInfo.Status == -1 {
-		if tagInfo.Type != 1 {
-			sql += " and ue.status = 0"
+		if tagInfo.Type == consts.EmailTypeReceive {
+			sql += " and type =? "
+			sqlParams = append(sqlParams, tagInfo.Type)
+		} else if tagInfo.Type == consts.EmailTypeSend {
+			sql += " and (type =? or ue.group_id=?)"
+			sqlParams = append(sqlParams, tagInfo.Type, models.Sent)
+		}
+
+		if tagInfo.GroupId != -1 {
+			if tagInfo.GroupId > 0 {
+				sql += " and ue.group_id=? "
+				sqlParams = append(sqlParams, tagInfo.GroupId)
+			} else if tagInfo.GroupId == 0 && tagInfo.Status == -1 {
+				sql += " and (ue.group_id=? or ue.group_id=0)"
+				sqlParams = append(sqlParams, models.INBOX)
+			}
 		} else {
-			// 发件箱不展示已删除的邮件
-			sql += " and ue.status != 3"
-		}
-	}
-
-	if tagInfo.Type == consts.EmailTypeReceive {
-		sql += " and type =? "
-		sqlParams = append(sqlParams, tagInfo.Type)
-	} else if tagInfo.Type == consts.EmailTypeSend {
-		sql += " and (type =? or ue.group_id=?)"
-		sqlParams = append(sqlParams, tagInfo.Type, models.Sent)
-	}
-
-	if tagInfo.GroupId != -1 {
-		if tagInfo.GroupId > 0 {
-			sql += " and ue.group_id=? "
-			sqlParams = append(sqlParams, tagInfo.GroupId)
-		} else if tagInfo.GroupId == 0 && tagInfo.Status == -1 {
-			sql += " and (ue.group_id=? or ue.group_id=0)"
+			sql += " and (ue.group_id=0 or ue.group_id =?) "
 			sqlParams = append(sqlParams, models.INBOX)
 		}
-	} else {
-		sql += " and (ue.group_id=0 or ue.group_id =?) "
-		sqlParams = append(sqlParams, models.INBOX)
-	}
 
+	}
 	if keyword != "" {
-		sql += " and (subject like ? or text like ? )"
-		sqlParams = append(sqlParams, "%"+keyword+"%", "%"+keyword+"%")
+		sql += " and (e.subject like ? or e.text like ? or e.from_address like ? or e.from_name like ?)"
+		q := "%" + keyword + "%"
+		sqlParams = append(sqlParams, q, q, q, q)
 	}
 
 	if count {
@@ -104,7 +124,11 @@ func genSQL(ctx *context.Context, count bool, tagInfo dto.SearchTag, keyword str
 		limit = 10
 	}
 
-	sql += " order by e.id desc"
+	if tagInfo.OldestFirst {
+		sql += " order by e.id asc"
+	} else {
+		sql += " order by e.id desc"
+	}
 
 	if limit < 10000 {
 		sql += fmt.Sprintf(" LIMIT %d OFFSET %d ", limit, offset)

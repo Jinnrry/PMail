@@ -1,61 +1,343 @@
-<html>
-<header>
-    <script src="/api/plugin/settings/SpamBlock/jquery.js"></script>
-    <script>
-        $(function () {
-            $("#submit").click(function () {
-                let data = {};
-                let value = $('#form').serializeArray();
-                $.each(value, function (index, item) {
-                    data[item.name] = item.value;
-                });
-                let jsonData = JSON.stringify(data);
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SpamBlock</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --paper: #fff;
+      --ink: #192539;
+      --sub: #647184;
+      --line: #e6eaf0;
+      --edge: #ced6e2;
+      --grey: #f5f7fa;
+      --blue: #235fe0;
+      --sky: #edf4ff;
+      --green: #067453;
+      --mint: #e6f7f0;
+      --amber: #965009;
+      --sand: #fff6e5;
+      --red: #bc2c40;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: #181f2a;
+        --ink: #edf3fc;
+        --sub: #b1bfd3;
+        --line: #2f3b4d;
+        --edge: #46546a;
+        --grey: #222c3a;
+        --blue: #8cb7ff;
+        --sky: #21385b;
+        --green: #60ccae;
+        --mint: #173c35;
+        --amber: #ffca84;
+        --sand: #3d3021;
+        --red: #ff98a2;
+      }
+    }
+    * { box-sizing: border-box; }
+    body, h1, p, fieldset, legend { margin: 0; padding: 0; border: 0; }
+    body {
+      background: var(--paper);
+      color: var(--ink);
+      font: 14px/1.55 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+      overflow-wrap: anywhere;
+      accent-color: var(--blue);
+      padding: 22px clamp(16px, 3vw, 24px);
+    }
+    header, .badge, .option, .row, footer, .buttons { display: flex; align-items: center; gap: 12px; }
+    header { margin-bottom: 22px; }
+    .shield {
+      width: 40px;
+      height: 40px;
+      padding: 9px;
+      flex: none;
+      color: var(--blue);
+      border-radius: 12px;
+      background: var(--sky);
+    }
+    h1 { font-size: 17px; line-height: 1.4; }
+    p, .detail, #feedback { font-size: 13px; color: var(--sub); }
+    .badge {
+      flex: none;
+      gap: 6px;
+      margin-left: auto;
+      border-radius: 20px;
+      padding: 4px 10px;
+      color: var(--sub);
+      background: var(--grey);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .configured { color: var(--green); background: var(--mint); }
+    fieldset { min-width: 0; }
+    .connection, .options { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr) minmax(132px, 23%); }
+    .connection > div { min-width: 0; }
+    .label { display: block; margin-bottom: 7px; font-weight: 600; }
+    button, input { margin: 0; font: inherit; color: inherit; }
+    input[type=url], input[type=number] {
+      border-radius: 9px;
+      padding: 8px 12px;
+      width: 100%;
+      min-width: 0;
+      height: 40px;
+      border: 1px solid var(--edge);
+      background: var(--paper);
+      font-variant-numeric: tabular-nums;
+    }
+    input::placeholder { color: var(--sub); }
+    input[type=url]:not(:focus) { text-overflow: ellipsis; }
+    :is(input, button):focus-visible { outline: 3px solid var(--sky); border-color: var(--blue); }
+    :is(button, input[type=range]):focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+    .unit { position: relative; }
+    .unit input[type=number] { padding-right: 36px; appearance: textfield; }
+    .unit input::-webkit-inner-spin-button { appearance: none; }
+    .unit span { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--sub); pointer-events: none; }
+    .hint { margin-top: 6px; }
+    .models, .threshold { margin-top: 19px; }
+    .options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .option {
+      gap: 10px;
+      padding: 11px 14px;
+      cursor: pointer;
+      border-radius: 10px;
+      border: 1px solid var(--edge);
+    }
+    .option:hover, .option:focus-within { border-color: var(--blue); }
+    .option:has(:checked) { border-color: var(--blue); background: var(--sky); }
+    .option:has(:checked) strong { color: var(--blue); }
+    input[type=radio] { flex: none; width: 16px; height: 16px; cursor: pointer; }
+    .detail { display: block; }
+    .row { gap: 18px; }
+    .row .unit { flex: 0 0 102px; }
+    input[type=range] { min-width: 0; flex: 1; height: 32px; cursor: pointer; }
+    .notice {
+      display: flex;
+      gap: 9px;
+      align-items: flex-start;
+      padding: 11px 13px;
+      margin-top: 12px;
+      background: var(--grey);
+      color: var(--sub);
+      border-radius: 9px;
+    }
+    .notice svg { flex: none; margin-top: 2px; }
+    .notice.warning { color: var(--amber); background: var(--sand); }
+    footer {
+      margin-top: 21px;
+      border-top: 1px solid var(--line);
+      padding-top: 18px;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    #feedback[data-state=success] { color: var(--green); }
+    #feedback[data-state=error] { color: var(--red); }
+    .buttons { gap: 10px; margin-left: auto; }
+    button {
+      border-radius: 9px;
+      background: var(--paper);
+      border: 1px solid var(--edge);
+      padding: 8px 16px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover:enabled { background: var(--grey); }
+    button[type=submit] { background: #235fe0; color: white; border-color: transparent; }
+    button[type=submit]:hover:enabled { background: #194ec6; }
+    button:disabled { opacity: .55; cursor: default; }
+    @media (max-width: 580px) {
+      body { padding-block: 17px; }
+      header { gap: 9px; margin-bottom: 18px; }
+      h1 { font-size: 16px; }
+      .shield { width: 33px; height: 33px; padding: 6px; border-radius: 9px; }
+      .connection, .options { grid-template-columns: minmax(0, 1fr); }
+      .options { gap: 9px; }
+      .option { padding: 9px 12px; }
+      input { font-size: 16px; }
+      .row { gap: 12px; }
+      .row .unit { flex-basis: 96px; }
+      .buttons { width: 100%; }
+      button { flex: 1; padding: 10px 6px; }
+      #feedback:empty { display: none; }
+    }
+  </style>
+</head>
+<body data-auto-height>
+  <header>
+    <svg class="shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+      <path d="M12 2 4 5v6c0 5.5 3.6 8.8 8 11 4.4-2.2 8-5.5 8-11V5z"/>
+      <path d="m8.5 11.7 2.4 2.4 4.8-5"/>
+    </svg>
+    <h1 data-en="Spam detection">垃圾邮件识别</h1>
+    {{if .Admin}}<span class="badge" id="status"></span>{{end}}
+  </header>
+  {{if .Admin}}
+  <form id="form" action="/api/plugin/settings/SpamBlock/save" method="post" autocomplete="off">
+    <fieldset id="fields">
+      <div class="connection">
+        <div>
+          <label class="label" for="url" data-en="Model API endpoint">模型 API 地址</label>
+          <input type="url" name="url" id="url" value="{{.Config.ApiURL}}" spellcheck="false"
+                 placeholder="http://localhost:8501/v1/models/emotion_model:predict" aria-describedby="address-hint">
+          <p class="hint" id="address-hint" data-en="Leave blank and save to disable detection.">清空地址并保存即可停用识别。</p>
+        </div>
+        <div>
+          <label class="label" for="timeout" data-en="Request timeout">请求超时</label>
+          <div class="unit">
+            <input type="number" name="timeout" id="timeout" min="1" required inputmode="numeric" value="{{.Config.ApiTimeout}}" aria-describedby="milliseconds">
+            <span id="milliseconds">ms</span>
+          </div>
+        </div>
+      </div>
+      <fieldset class="models" aria-describedby="version-hint">
+        <legend class="label" data-en="Model version">模型版本</legend>
+        <div class="options">
+          <label class="option">
+            <input type="radio" name="modelVersion" value="v1" {{if ne .Config.ModelVersion "v2"}}checked{{end}}>
+            <span><strong data-en="v1 · Legacy">v1 · 旧版模型</strong><span class="detail" data-en="Subject and message body">邮件主题和正文</span></span>
+          </label>
+          <label class="option">
+            <input type="radio" name="modelVersion" value="v2" {{if eq .Config.ModelVersion "v2"}}checked{{end}}>
+            <span><strong data-en="v2 · Redacted">v2 · 脱敏模型</strong><span class="detail" data-en="Redacted text, domains and statistics">脱敏文本、域名和统计信息</span></span>
+          </label>
+        </div>
+        <p class="hint" id="version-hint" data-en="Choose the version deployed on your model server.">请选择与服务端一致的模型版本。</p>
+      </fieldset>
+      <div class="threshold">
+        <label class="label" id="threshold-label" for="threshold" data-en="Confidence threshold">识别阈值</label>
+        <div class="row">
+          <input type="range" id="slider" min="0" max="100" step="0.01" aria-labelledby="threshold-label" aria-describedby="percent threshold-hint">
+          <div class="unit">
+            <input type="number" id="threshold" name="threshold" value="{{.Config.Threshold}}" min="0" max="100" step="any"
+                   inputmode="decimal" required aria-describedby="percent threshold-hint">
+            <span id="percent">%</span>
+          </div>
+        </div>
+        <p class="hint" id="threshold-hint" data-en="Lower thresholds catch more messages but can increase false positives.">阈值越低，拦截越多，也越容易误判。</p>
+        <p class="notice" id="notice" aria-live="polite">
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+            <circle cx="10" cy="10" r="8"/><path d="M10 9.5v4M10 6.5v.1"/>
+          </svg>
+          <span id="effect"></span>
+        </p>
+      </div>
+      <footer>
+        <span role="status" id="feedback"></span>
+        <div class="buttons">
+          <button type="button" id="undo" data-en="Discard changes">撤销更改</button>
+          <button type="submit" id="save" data-en="Save changes">保存设置</button>
+        </div>
+      </footer>
+    </fieldset>
+  </form>
+  {{else}}
+  <p class="notice" data-en="Only administrators can configure SpamBlock. Contact your administrator to make changes.">仅管理员可配置 SpamBlock。如需调整，请联系管理员。</p>
+  {{end}}
+  <script>
+    const chinese = (navigator.languages?.[0] || navigator.language).toLowerCase().startsWith('zh')
+    if (!chinese) {
+      document.documentElement.lang = 'en'
+      document.querySelectorAll('[data-en]').forEach(el => { el.textContent = el.dataset.en })
+    }
+  </script>
+  {{if .Admin}}
+  <script>
+    const t = (zh, en) => chinese ? zh : en
+    const byId = id => document.getElementById(id)
+    const form = byId('form')
+    const fields = byId('fields')
+    const endpoint = byId('url')
+    const threshold = byId('threshold')
+    const slider = byId('slider')
+    const save = byId('save')
+    const undo = byId('undo')
+    const feedback = byId('feedback')
+    const read = () => Object.fromEntries(new FormData(form))
+    let saved = read()
 
+    function showStatus() {
+      const status = byId('status')
+      status.classList.toggle('configured', !!saved.url)
+      status.textContent = saved.url ? t('已配置', 'Configured') : t('未启用', 'Disabled')
+    }
 
-                $.post("/api/plugin/settings/SpamBlock/save", jsonData, function (data) {
-                    alert(data)
-                })
-            })
+    function showEffect() {
+      const score = threshold.valueAsNumber
+      if (threshold.validity.valid) slider.value = threshold.value
+      const low = threshold.validity.valid && form.elements.modelVersion.value === 'v2' && score <= 100 / 3
+      byId('notice').classList.toggle('warning', low)
+      const effect = t('得分超过阈值时，广告邮件移入垃圾箱，诈骗邮件标记为删除。',
+        'Above the threshold, ads go to Junk and messages classified as fraud are marked for deletion.')
+      const warning = t('v2 的最高分至少为 33.33%，当前阈值无法排除低置信度结果。请先离线验证。',
+        'The top v2 score is at least 33.33%. This threshold includes low-confidence predictions. Validate it offline first. ')
+      byId('effect').textContent = score === 100
+        ? t('阈值为 100% 时只记录评分，不移动或删除邮件。', 'At 100%, scores are logged without moving or deleting messages.')
+        : (low ? warning : '') + effect
+    }
+
+    function message(text, state = '') {
+      feedback.dataset.state = state
+      feedback.textContent = text
+    }
+
+    function update() {
+      const data = read()
+      const changed = Object.keys(saved).some(key => data[key] !== saved[key])
+      undo.disabled = !changed
+      endpoint.setCustomValidity(data.url && !/^https?:\/\//i.test(data.url)
+        ? t('请输入 HTTP 或 HTTPS 地址。', 'Enter an HTTP or HTTPS URL.') : '')
+      message(changed ? t('有未保存的更改', 'Unsaved changes') : '')
+      showEffect()
+    }
+
+    form.addEventListener('input', event => {
+      if (event.target === slider) threshold.value = slider.value
+      update()
+    })
+    undo.addEventListener('click', () => {
+      for (const [key, value] of Object.entries(saved)) form.elements[key].value = value
+      update()
+    })
+    form.addEventListener('submit', async event => {
+      event.preventDefault()
+      if (fields.disabled) return
+      const data = read()
+      fields.disabled = true
+      save.textContent = t('保存中…', 'Saving…')
+      message(t('正在保存设置…', 'Saving settings…'))
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 15000)
+      try {
+        const response = await fetch(form.action, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data),
+          signal: controller.signal
         })
-    </script>
-</header>
-<body>
-
-<div>
-    <form id="form" action="/api/plugin/settings/SpamBlock/save" method="post">
-
-        <div>
-            <label for="url"> 模型API接口地址： </label>
-            <input id="url" style="width: 600px;" name="url" value="%s"
-                   placeholder="http://localhost:8501/v1/models/emotion_model:predict">
-        </div>
-
-        <div>
-            <label for="timeout"> 超时时间： </label>
-            <input id="timeout" style="width: 600px;" name="timeout" value="%d" placeholder="单位毫秒">
-        </div>
-
-        <div>
-            <label for="threshold"> 识别阈值： </label>
-            <input id="threshold" name="threshold" type="number" value="%f" style="width: 600px;"
-                   step=".01" max="100" min="0" placeholder="识别阈值，值越低过滤越严格，越容易误判">
-        </div>
-
-        <div>
-            <label for="modelVersion">模型输入</label>
-            <select id="modelVersion" name="modelVersion">
-                <option value="v1">v1 主题和正文（旧模型）</option>
-                <option value="v2" %s>v2 脱敏文本、域名和统计信息</option>
-            </select>
-            <p>请与服务端模型版本保持一致。v2 的最高分至少为 33.33，旧版默认阈值 20 无法过滤低置信度结果。请先离线核对阈值，诈骗类命中会标记删除。</p>
-        </div>
-        <input id="submit" type="button" value="Submit"/>
-
-    </form>
-</div>
-
-
+        const result = (await response.text()).trim()
+        if (!response.ok || result !== 'success') {
+          message(t('保存失败，请检查配置和登录状态。', 'Could not save. Check your settings and sign-in status.'), 'error')
+          return
+        }
+        saved = data
+        showStatus()
+        undo.disabled = true
+        message(t('设置已保存', 'Settings saved'), 'success')
+      } catch {
+        message(t('未收到保存确认，请检查网络后重试。', 'Save not confirmed. Check your connection and try again.'), 'error')
+      } finally {
+        clearTimeout(timer)
+        fields.disabled = false
+        save.textContent = t('保存设置', 'Save changes')
+      }
+    })
+    showStatus()
+    update()
+  </script>
+  {{end}}
 </body>
-
-
 </html>

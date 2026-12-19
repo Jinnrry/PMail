@@ -15,6 +15,47 @@ import (
 	"github.com/Jinnrry/pmail/utils/context"
 )
 
+func TestSettingsPage(t *testing.T) {
+	s := &SpamBlock{cfg: SpamBlockConfig{
+		ApiURL:     `https://model.example/predict?key=private&value="><script>`,
+		ApiTimeout: 4200, Threshold: 75.12345678,
+	}}
+	page := s.SettingsHtml(&context.Context{}, "SpamBlock/index.html", "")
+	if strings.Contains(page, "private") || strings.Contains(page, "<form") || !strings.Contains(page, "管理员") {
+		t.Fatal("non-admin page should only show an access notice")
+	}
+	page = s.SettingsHtml(&context.Context{IsAdmin: true}, "SpamBlock/index.html", "")
+	for _, want := range []string{
+		`value="https://model.example/predict?key=private&amp;value=&#34;&gt;&lt;script&gt;"`,
+		`value="4200"`, `value="75.12345678"`, `value="v1" checked`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("missing or incorrectly escaped value %q", want)
+		}
+	}
+}
+
+func TestSettingsSaveAndReload(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("plugins", 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx := &context.Context{IsAdmin: true}
+	s := NewSpamBlockHook()
+	data := `{"url":"https://model.example/predict","timeout":"5000","threshold":"80.75","modelVersion":"v2"}`
+	if result := s.SettingsHtml(ctx, "SpamBlock/save", data); result != "success" {
+		t.Fatal(result)
+	}
+	reloaded := NewSpamBlockHook()
+	want := SpamBlockConfig{ApiURL: "https://model.example/predict", ApiTimeout: 5000, Threshold: 80.75, ModelVersion: "v2"}
+	if s.cfg != want || reloaded.cfg != want {
+		t.Fatal("saved and reloaded settings must match the form")
+	}
+	if !strings.Contains(reloaded.SettingsHtml(ctx, "SpamBlock/index.html", ""), `value="v2" checked`) {
+		t.Fatal("saved model version missing from form")
+	}
+}
+
 func TestSettingsHtmlRejectsNonAdminSave(t *testing.T) {
 	s := &SpamBlock{}
 	result := s.SettingsHtml(&context.Context{}, "SpamBlock/save", `{"url":"https://model.example.com/predict"}`)
@@ -107,7 +148,7 @@ func TestSettingsVersion(t *testing.T) {
 	s := &SpamBlock{cfg: SpamBlockConfig{ModelVersion: "v2", ApiURL: `test"><script>`}}
 	admin := &context.Context{IsAdmin: true}
 	page := s.SettingsHtml(admin, "index.html", "")
-	if !strings.Contains(page, `value="v2" selected`) || strings.Contains(page, "%!") || strings.Contains(page, s.cfg.ApiURL) {
+	if !strings.Contains(page, `value="v2" checked`) || strings.Contains(page, "%!") || strings.Contains(page, s.cfg.ApiURL) {
 		t.Fatal("invalid settings page")
 	}
 	if got := s.SettingsHtml(admin, "save", `{"threshold":"NaN"}`); got == "success" {

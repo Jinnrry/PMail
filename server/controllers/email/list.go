@@ -21,15 +21,20 @@ type emailListResponse struct {
 }
 
 type emilItem struct {
-	ID        int    `json:"id"`
-	Title     string `json:"title"`
-	Desc      string `json:"desc"`
-	Datetime  string `json:"datetime"`
-	IsRead    bool   `json:"is_read"`
-	Sender    User   `json:"sender"`
-	To        []User `json:"to"`
-	Dangerous bool   `json:"dangerous"`
-	Error     string `json:"error"`
+	Starred        bool   `json:"starred"`
+	HasAttachments bool   `json:"has_attachments"`
+	GroupId        int    `json:"group_id"`
+	Status         int8   `json:"status"`
+	Type           int8   `json:"type"`
+	ID             int    `json:"id"`
+	Title          string `json:"title"`
+	Desc           string `json:"desc"`
+	Datetime       string `json:"datetime"`
+	IsRead         bool   `json:"is_read"`
+	Sender         User   `json:"sender"`
+	To             []User `json:"to"`
+	Dangerous      bool   `json:"dangerous"`
+	Error          string `json:"error"`
 }
 
 type User struct {
@@ -56,7 +61,7 @@ func EmailList(ctx *context.Context, w http.ResponseWriter, req *http.Request) {
 		log.WithContext(ctx).Errorf("%+v", err)
 	}
 
-	if retData.PageSize <= 0 {
+	if retData.PageSize <= 0 || retData.PageSize > 200 {
 		retData.PageSize = 15
 	}
 	if retData.CurrentPage < 1 {
@@ -87,15 +92,20 @@ func EmailList(ctx *context.Context, w http.ResponseWriter, req *http.Request) {
 		authentication := parsemail.NewEmailAuthentication(email.SPFCheck == 1, email.DKIMCheck == 1)
 
 		lst = append(lst, &emilItem{
-			ID:        email.Id,
-			Title:     email.Subject,
-			Desc:      email.Text.String,
-			Datetime:  email.SendDate.Format("2006-01-02 15:04:05"),
-			IsRead:    email.IsRead == 1,
-			Sender:    sender,
-			To:        tos,
-			Dangerous: authentication.Dangerous,
-			Error:     email.Error.String,
+			ID:             email.Id,
+			Starred:        email.Starred == 1,
+			GroupId:        email.Folder,
+			Status:         email.MailboxStatus,
+			Type:           email.Type,
+			HasAttachments: email.HasAttachments == 1,
+			Title:          email.Subject,
+			Desc:           email.Text.String,
+			Datetime:       email.SendDate.Format("2006-01-02 15:04:05"),
+			IsRead:         email.IsRead == 1,
+			Sender:         sender,
+			To:             tos,
+			Dangerous:      authentication.Dangerous,
+			Error:          email.Error.String,
 		})
 	}
 

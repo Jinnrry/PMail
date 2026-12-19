@@ -43,21 +43,21 @@ type attachments struct {
 	Filename    string
 	ContentType string
 	Index       int
-	//Content     []byte
+	Size        int
 }
 
 func (d *Email) MarshalJSON() ([]byte, error) {
 	type Alias Email
 
-	var allAtt = []attachments{}
+	var allAtt []struct {
+		Filename, ContentType string
+		Content               []byte
+	}
 	var showAtt = []attachments{}
 	if d.Attachments != "" {
 		_ = json.Unmarshal([]byte(d.Attachments), &allAtt)
 		for i, att := range allAtt {
-			att.Index = i
-			//if att.ContentType == "application/octet-stream" {
-			showAtt = append(showAtt, att)
-			//}
+			showAtt = append(showAtt, attachments{Filename: att.Filename, ContentType: att.ContentType, Index: i, Size: len(att.Content)})
 
 		}
 	}

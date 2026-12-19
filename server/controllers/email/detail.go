@@ -11,7 +11,8 @@ import (
 )
 
 type emailDetailRequest struct {
-	ID int `json:"id"`
+	ID      int  `json:"id"`
+	Preview bool `json:"preview"`
 }
 
 func EmailDetail(ctx *context.Context, w http.ResponseWriter, req *http.Request) {
@@ -30,7 +31,7 @@ func EmailDetail(ctx *context.Context, w http.ResponseWriter, req *http.Request)
 		return
 	}
 
-	email, err := detail.GetEmailDetail(ctx, retData.ID, true)
+	email, err := detail.GetEmailDetail(ctx, retData.ID, !retData.Preview)
 	if err != nil {
 		response.NewErrorResponse(response.ServerError, err.Error(), "").FPrint(w)
 		return

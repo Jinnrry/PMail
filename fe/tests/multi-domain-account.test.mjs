@@ -4,9 +4,6 @@ import {existsSync} from 'node:fs'
 import {after, before, test} from 'node:test'
 import {fileURLToPath} from 'node:url'
 import vue from '@vitejs/plugin-vue'
-import AutoImport from 'unplugin-auto-import/vite'
-import Components from 'unplugin-vue-components/vite'
-import {ElementPlusResolver} from 'unplugin-vue-components/resolvers'
 import puppeteer from 'puppeteer-core'
 import {createServer} from 'vite'
 
@@ -33,11 +30,7 @@ before(async () => {
   server = await createServer({
     root: fileURLToPath(new URL('../', import.meta.url)),
     configFile: false,
-    plugins: [
-      vue(),
-      AutoImport({resolvers: [ElementPlusResolver()], dts: false}),
-      Components({resolvers: [ElementPlusResolver()], dts: false}),
-    ],
+    plugins: [vue()],
     resolve: {alias: {'@': fileURLToPath(new URL('../src', import.meta.url))}},
     cacheDir: 'node_modules/.vite-multi-domain',
     optimizeDeps: {entries: ['index.html']},
@@ -150,6 +143,7 @@ test('domain-scoped login scopes composer sender and domains without duplicating
   assert.equal(loginPayloads.length, 1)
   assert.equal(loginPayloads[0].account, 'admin@pansoo.net')
 
+  await page.waitForSelector('.mail-subject')
   const visibleTitle = await page.$eval('.mail-subject', el => el.innerText.trim())
   assert.equal(visibleTitle, 'Pansoo Only Mail')
 
@@ -176,6 +170,11 @@ test('domain-scoped login scopes composer sender and domains without duplicating
   )
   assert.deepEqual(domainOptions, ['pansoo.net'])
 
+  // Element Plus registers the outside-click listener after the enter transition.
+  await page.waitForFunction(() => {
+    const popover = document.querySelector('.sender-edit-card')?.closest('.el-popper')
+    return popover && !popover.className.includes('-enter-active')
+  })
   // Close popover & fill recipient, subject, and send
   await page.click('.composer-title')
   await page.waitForSelector('.sender-edit-card', {hidden: true})
@@ -281,7 +280,7 @@ test('user management creates domain-scoped account and displays domain validati
   await page.locator('.settings-btn').click()
 
   const userTab = await page.waitForFunction(() => {
-    const tabs = Array.from(document.querySelectorAll('.settings-drawer .el-tabs__item'))
+    const tabs = Array.from(document.querySelectorAll('.settings-drawer nav button'))
     return tabs.find(el => /user management|用户管理/i.test(el.textContent || '') && el.offsetWidth > 0)
   })
   await userTab.evaluate(tab => tab.click())
@@ -311,14 +310,62 @@ test('user management creates domain-scoped account and displays domain validati
   await confirm.click()
 
   await page.waitForFunction(() =>
-    Array.from(document.querySelectorAll('.modern-table')).some(el => el.textContent?.includes('support@pansoo.net'))
+    Array.from(document.querySelectorAll('.user-settings .settings-list')).some(el => el.textContent?.includes('support@pansoo.net'))
   )
 
   assert.equal(createdPayloads.length, 2)
   assert.equal(createdPayloads[1].account, 'support@pansoo.net')
 
   const hasCreatedRow = await page.evaluate(() =>
-    Array.from(document.querySelectorAll('.modern-table')).some(el => el.textContent?.includes('support@pansoo.net'))
+    Array.from(document.querySelectorAll('.user-settings .settings-list')).some(el => el.textContent?.includes('support@pansoo.net'))
   )
   assert.equal(hasCreatedRow, true)
+})
+
+test('settings keep navigation, rule actions, accounts and DNS values visible on small screens', async t => {
+  const page = await browser.newPage()
+  t.after(() => page.close())
+  await page.setViewport({width: 1280, height: 800})
+  const longAddress = 'notifications-for-the-entire-project@studio.example.test'
+  const responses = {
+    '/api/user/info': {account: 'lin', is_admin: true, domains: ['studio.test']},
+    '/api/group/list': [{id: 12, name: 'Design'}],
+    '/api/group': [{id: 12, label: 'Design', tag: '{"group_id":12,"type":-1,"status":-1}'}],
+    '/api/email/list': {total_page: 1, list: []},
+    '/api/user/list': {total_page: 1, list: [{ID: 1, Name: 'Project', Account: longAddress, Disabled: 0}]},
+    '/api/rule/get': [{id: 1, name: 'Updates', sort: 50, action: 4, params: '12',
+      rules: [{field: 'From', type: 'equal', rule: longAddress}]}],
+    '/api/domain/dns': {'studio.test': [{type: 'TXT', host: 'default._domainkey', ttl: 600, value: 'v=DKIM1; p=' + 'X'.repeat(320)}]},
+  }
+  await page.setRequestInterception(true)
+  page.on('request', req => {
+    const url = new URL(req.url())
+    if (url.origin !== origin) return req.abort()
+    if (!url.pathname.startsWith('/api/')) return req.continue()
+    return req.respond({contentType: 'application/json', body: JSON.stringify({
+      errorNo: 0, data: responses[url.pathname] || [],
+    })})
+  })
+
+  await page.goto(origin + '/#/list')
+  await page.locator('.settings-btn').click()
+  await page.waitForSelector('.rule-target', {visible: true})
+  assert.equal(await page.$eval('.rule-target', el => el.innerText.trim()), 'Design')
+  assert.ok(await page.$$eval('.settings-nav nav button', els => els.length === 6 && els.every(e => e.offsetHeight >= 40)))
+
+  await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'dark'}])
+  await page.setViewport({width: 320, height: 700})
+  for (const [section, action] of [
+    ['rules', '.remove-rule'], ['users', '.user-item button'], ['dns', '.dns-row .copy button'],
+    ['folders', '.tree-node-content .node-actions button:last-child'],
+  ]) {
+    await page.select('.settings-mobile select', section)
+    await page.waitForSelector(action, {visible: true})
+    assert.ok(await page.$eval(action, el => {
+      const rect = el.getBoundingClientRect()
+      return rect.left >= 0 && rect.right <= innerWidth && rect.width >= 32
+    }), section)
+    assert.deepEqual(await page.$$eval('.settings-drawer, .settings-drawer main, .settings-list, .dns-row, .settings-item',
+      els => els.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className)), [], section)
+  }
 })

@@ -15,6 +15,7 @@
 import {computed, onBeforeUnmount, ref, watch} from 'vue'
 
 const props = defineProps({
+  preview: Boolean,
   html: {type: String, default: ''}
 })
 
@@ -24,12 +25,13 @@ const height = ref(200)
 let resizeObserver
 
 const srcdoc = computed(() => `<!DOCTYPE html>
+${props.preview ? `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'">` : ''}
 <base target="_blank">
 <style>
   html, body {
     margin: 0;
-    font-size: 16px;
-    line-height: 1.7;
+    font: 15px/1.8 system-ui, sans-serif;
+    color-scheme: light dark;
     color: #1d1d1f;
     background: transparent;
     overflow-wrap: anywhere;

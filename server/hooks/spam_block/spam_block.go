@@ -5,7 +5,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
-	"html"
+	"html/template"
 	"io"
 	"math"
 	"net/http"
@@ -49,6 +49,8 @@ func (s *SpamBlock) GetName(ctx *context.Context) string {
 //go:embed static/index.html
 var index string
 
+var settingsPage = template.Must(template.New("SpamBlock").Parse(index))
+
 //go:embed static/jquery.js
 var jquery string
 
@@ -60,21 +62,21 @@ func (s *SpamBlock) SettingsHtml(ctx *context.Context, url string, requestData s
 	}
 
 	if strings.Contains(url, "index.html") {
-		if !ctx.IsAdmin {
-			return fmt.Sprintf(`
-<div>
-	Please contact the administrator for configuration.
-</div>
-`)
+		view := struct {
+			Admin  bool
+			Config SpamBlockConfig
+		}{Admin: ctx.IsAdmin}
+		if view.Admin {
+			s.mu.RLock()
+			view.Config = s.cfg
+			s.mu.RUnlock()
 		}
-		s.mu.RLock()
-		cfg := s.cfg
-		s.mu.RUnlock()
-		selected := ""
-		if cfg.ModelVersion == "v2" {
-			selected = "selected"
+		var page strings.Builder
+		if err := settingsPage.Execute(&page, view); err != nil {
+			log.WithContext(ctx).Errorf("Render SpamBlock settings: %v", err)
+			return "Unable to load SpamBlock settings."
 		}
-		return fmt.Sprintf(index, html.EscapeString(cfg.ApiURL), cfg.ApiTimeout, cfg.Threshold, selected)
+		return page.String()
 	}
 	if !ctx.IsAdmin {
 		return "No Access Privileges"

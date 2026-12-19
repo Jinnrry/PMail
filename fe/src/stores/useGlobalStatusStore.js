@@ -1,32 +1,26 @@
-import {defineStore} from "pinia";
-import {http} from "@/utils/axios";
+import { defineStore } from 'pinia'
+import { http } from '@/utils/axios'
 
-const useGlobalStatusStore = defineStore('useGlobalStatusStore', {
-    state() {
-        return {
-            userInfos: {},
-            mobileDrawerVisible: false,
-            settingsDrawerVisible: false
-        }
+export const useGlobalStatusStore = defineStore('useGlobalStatusStore', {
+  state: () => ({
+    userInfos: {},
+    mobileDrawerVisible: false,
+    settingsDrawerVisible: false,
+    section: 'rules',
+    ruleSender: '',
+  }),
+  getters: { isLogin: (state) => Boolean(state.userInfos.account) },
+  actions: {
+    async init() {
+      const res = await http.post('/api/user/info', {})
+      if (res.errorNo === 0) this.userInfos = res.data
+      return res.errorNo === 0
     },
-    getters: {
-        isLogin(state) {
-            return Object.keys(state.userInfos).length !== 0
-        }
+    settings(section = 'rules', sender = '') {
+      this.mobileDrawerVisible = false
+      this.section = section
+      this.ruleSender = sender
+      this.settingsDrawerVisible = true
     },
-    actions: {
-        init(callback) {
-            let that = this
-            http.post("/api/user/info", {}).then(res => {
-                if (res.errorNo === 0) {
-                    Object.assign(that.userInfos, res.data)
-                    console.log("userInfos")
-                    callback()
-                }
-            })
-        }
-    }
+  },
 })
-
-
-export {useGlobalStatusStore};
