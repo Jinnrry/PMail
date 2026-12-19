@@ -6,7 +6,7 @@ PMail是一个追求极简部署流程、极致资源占用的个人域名邮箱
 
 欢迎各类PR，无论你是修复bug、新增功能、修改翻译。另外，也为这个项目征集一个漂亮可爱的Logo！
 
-<img src="./docs/cn.gif" alt="Editor" width="800px">
+<img src="./docs/cn.gif" alt="PMail 网页邮箱演示，展示三栏收件箱、回复邮件、收信规则、深色模式与首次安装向导" width="960">
 
 ## 为什么写这个项目
 

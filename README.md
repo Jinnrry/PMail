@@ -16,7 +16,7 @@ own .
 All kinds of PR are welcome, whether you are fixing bugs, adding features, or optimizing translations. Also, call for a
 beautiful and cute Logo for this project!
 
-<img src="./docs/en.gif" alt="Editor" width="800px">
+<img src="./docs/en.gif" alt="PMail webmail preview showing the three-pane inbox, replies, mail rules, dark mode and first-time setup" width="960">
 
 ## Features
 
