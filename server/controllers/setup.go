@@ -182,11 +182,13 @@ func Setup(ctx *context.Context, w http.ResponseWriter, req *http.Request) {
 			}
 		}
 
-		response.NewSuccessResponse("Succ").FPrint(w)
-
 		if reqData["ssl_type"] == config.SSLTypeUser {
-			setup.Finish()
+			if err := setup.Finish(); err != nil {
+				response.NewErrorResponse(response.ServerError, err.Error(), "").FPrint(w)
+				return
+			}
 		}
+		response.NewSuccessResponse("Succ").FPrint(w)
 		return
 	}
 

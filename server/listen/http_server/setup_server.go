@@ -1,18 +1,20 @@
 package http_server
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
+	"net/http"
+	"os"
+	"time"
+
 	"github.com/Jinnrry/pmail/config"
 	"github.com/Jinnrry/pmail/controllers"
 	"github.com/Jinnrry/pmail/utils/ip"
 	log "github.com/sirupsen/logrus"
 	"github.com/spf13/cast"
-	"io/fs"
-	"net/http"
-	"os"
-	"time"
 )
 
 // 项目初始化引导用的服务，初始化引导结束后即退出
@@ -62,9 +64,14 @@ func SetupStart() {
 }
 
 func SetupStop() {
-	err := setupServer.Close()
-	log.Infof("Setup End!")
-	if err != nil {
-		panic(err)
+	// Finish 在安装请求返回前就会发出信号，等待 net/http 写完最后的响应。
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := setupServer.Shutdown(ctx); err != nil {
+		log.Warnf("Setup server shutdown failed, closing remaining connections: %v", err)
+		if err := setupServer.Close(); err != nil {
+			log.Errorf("Close setup server: %v", err)
+		}
 	}
+	log.Info("Setup End!")
 }
