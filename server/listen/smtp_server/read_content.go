@@ -212,6 +212,8 @@ func saveEmail(ctx *context.Context, size int, email *parsemail.Email, sendUserI
 		Status:       cast.ToInt8(email.Status),
 		CreateTime:   time.Now(),
 		CronSendTime: time.Now(),
+		InReplyTo:    email.Headers.Get("In-Reply-To"),
+		References:   email.Headers.Get("References"),
 		MsgID:        msgID,
 	}
 

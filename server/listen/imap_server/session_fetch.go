@@ -3,9 +3,8 @@ package imap_server
 import (
 	"bytes"
 	"fmt"
-	"mime"
+	"io"
 	"strings"
-	"time"
 
 	"github.com/Jinnrry/pmail/config"
 	"github.com/Jinnrry/pmail/dto/parsemail"
@@ -88,12 +87,10 @@ func buildEnvelope(email *response.EmailResponseData, traEmail *parsemail.Email)
 		replyTo = from
 	}
 
-	// Message-ID: use the persisted value so IMAP clients see a stable ID on every sync.
-	var messageID string
-	if email.MsgID != "" {
-		messageID = fmt.Sprintf("<%s>", email.MsgID)
-	} else {
-		messageID = fmt.Sprintf("<%d@%s>", email.Id, config.Instance.Domain)
+	// go-imap adds the angle brackets when encoding ENVELOPE.
+	messageID := email.MsgID
+	if messageID == "" {
+		messageID = fmt.Sprintf("%d@%s", email.Id, config.Instance.Domain)
 	}
 
 	return &imap.Envelope{
@@ -106,7 +103,7 @@ func buildEnvelope(email *response.EmailResponseData, traEmail *parsemail.Email)
 		Cc:        usersToAddresses(traEmail.Cc),
 		Bcc:       usersToAddresses(traEmail.Bcc),
 		MessageID: messageID,
-		// InReplyTo 和 References 暂不支持
+		InReplyTo: traEmail.InReplyToIDs(),
 	}
 }
 
@@ -256,8 +253,11 @@ func write(ctx *context.Context, w *imapserver.FetchWriter, emailList []*respons
 
 			writer.WriteBodyStructure(bs)
 		}
+		var emailContent []byte
+		if options.RFC822Size || len(options.BodySection) > 0 {
+			emailContent = traEmail.BuildBytes(ctx, false)
+		}
 		if options.RFC822Size {
-			emailContent := traEmail.BuildBytes(ctx, false)
 			writer.WriteRFC822Size(cast.ToInt64(len(emailContent)))
 		}
 		if options.Flags {
@@ -274,75 +274,20 @@ func write(ctx *context.Context, w *imapserver.FetchWriter, emailList []*respons
 			if !section.Peek {
 				detail.MakeRead(ctx, email.Id, true)
 			}
-			emailContent := traEmail.BuildBytes(ctx, false)
-
-			// 优先检查是否请求 HEADER.FIELDS
-			if len(section.HeaderFields) > 0 || section.Specifier == imap.PartSpecifierHeader {
-				var b bytes.Buffer
-				fields := section.HeaderFields
-
-				if fields == nil || len(fields) == 0 {
-					// 没有指定字段，返回所有常见头部
-					fields = []string{
-						"date", "subject", "from", "to", "cc", "reply-to", "message-id", "content-type",
+			if section.Specifier == imap.PartSpecifierHeader {
+				// Filter the actual MIME header so HEADER, HEADER.FIELDS and
+				// BODY[] agree on IDs, header folding and the reference chain.
+				var source io.Reader = bytes.NewReader(emailContent)
+				// Bcc isn't in the wire message. Keep it available on explicit fetches only.
+				for _, field := range section.HeaderFields {
+					if strings.EqualFold(field, "Bcc") && len(traEmail.Bcc) > 0 && len(section.Part) == 0 {
+						source = io.MultiReader(strings.NewReader("Bcc: "+traEmail.BuildBcc2String()+"\r\n"), source)
+						break
 					}
 				}
-
-				for _, field := range fields {
-					fieldLower := strings.ToLower(field)
-					switch fieldLower {
-					case "date":
-						fmt.Fprintf(&b, "Date: %s\r\n", email.CreateTime.Format(time.RFC1123Z))
-					case "subject":
-						fmt.Fprintf(&b, "Subject: %s\r\n", mime.QEncoding.Encode("utf-8", email.Subject))
-					case "from":
-						if email.FromName != "" {
-							fmt.Fprintf(&b, "From: %s <%s>\r\n", mime.QEncoding.Encode("utf-8", email.FromName), email.FromAddress)
-						} else {
-							fmt.Fprintf(&b, "From: %s\r\n", email.FromAddress)
-						}
-					case "sender":
-						if email.FromName != "" {
-							fmt.Fprintf(&b, "Sender: %s <%s>\r\n", mime.QEncoding.Encode("utf-8", email.FromName), email.FromAddress)
-						} else {
-							fmt.Fprintf(&b, "Sender: %s\r\n", email.FromAddress)
-						}
-					case "reply-to":
-						if replyTo := traEmail.ReplyToHeader(); replyTo != "" {
-							fmt.Fprintf(&b, "Reply-To: %s\r\n", replyTo)
-						}
-					case "to":
-						toStr := traEmail.BuildTo2String()
-						if toStr != "" {
-							fmt.Fprintf(&b, "To: %s\r\n", toStr)
-						}
-					case "cc":
-						if len(traEmail.Cc) > 0 {
-							fmt.Fprintf(&b, "Cc: %s\r\n", traEmail.BuildCc2String())
-						}
-					case "bcc":
-						if len(traEmail.Bcc) > 0 {
-							fmt.Fprintf(&b, "Bcc: %s\r\n", traEmail.BuildBcc2String())
-						}
-					case "message-id":
-						fmt.Fprintf(&b, "Message-ID: <%d@%s>\r\n", email.Id, config.Instance.Domain)
-					case "content-type":
-						args := strings.SplitN(string(emailContent), "\r\n", 3)
-						if len(args) >= 2 {
-							fmt.Fprintf(&b, "%s%s\r\n", args[0], args[1])
-						}
-					case "references", "in-reply-to", "thread-topic", "thread-index", "x-priority", "x-mailer", "x-android-message-id":
-						// 这些头部我们目前不存储，跳过
-					default:
-						// 其他未知头部，忽略
-					}
-				}
-
-				// 添加结束空行
-				b.WriteString("\r\n")
-
-				bodyWriter := writer.WriteBodySection(section, cast.ToInt64(b.Len()))
-				bodyWriter.Write(b.Bytes())
+				header := imapserver.ExtractBodySection(source, section)
+				bodyWriter := writer.WriteBodySection(section, cast.ToInt64(len(header)))
+				bodyWriter.Write(header)
 				bodyWriter.Close()
 			} else if section.Specifier == imap.PartSpecifierNone || section.Specifier == imap.PartSpecifierText {
 				if len(section.Part) >= 1 {

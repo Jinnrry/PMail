@@ -130,6 +130,7 @@ const groupStore = useGroupStore()
 const globalStatus = useGlobalStatusStore();
 const showCcBcc = ref(false);
 const inReplyTo = ref('');
+const references = ref([]);
 const composerTitle = computed(() => {
   if (!route.query.replyId) return lang.compose;
   return route.query.mode === 'replyAll' ? lang.reply_all : lang.reply;
@@ -200,6 +201,7 @@ const resetDraft = () => {
   ruleForm.subject = ''
   showCcBcc.value = false
   inReplyTo.value = ''
+  references.value = []
   syncEditorHtml('<p><br></p>')
   fileList.splice(0, fileList.length)
 }
@@ -237,6 +239,7 @@ const loadComposerState = async () => {
     ruleForm.subject = draft.subject
     showCcBcc.value = draft.cc.length > 0
     inReplyTo.value = draft.inReplyTo
+    references.value = draft.references
     fileList.splice(0, fileList.length)
     if (draft.replySender) {
       ruleForm.sender = draft.replySender.sender
@@ -355,7 +358,9 @@ const send = function (formEl) {
       }
       if (inReplyTo.value) {
         payload.in_reply_to = inReplyTo.value
-        payload.references = [inReplyTo.value]
+      }
+      if (references.value.length) {
+        payload.references = references.value
       }
 
       http.post("/api/email/send", payload).then(res => {

@@ -12,24 +12,56 @@ import (
 	"github.com/emersion/go-message/mail"
 	"io"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
-func Test_action_Retr(t *testing.T) {
-	config.Init()
-	config.Instance.DbType = config.DBTypeSQLite
-	config.Instance.DbDSN = config.ROOT_PATH + "./config/pmail_temp.db"
-	db.Init("")
+func TestPOP3ThreadHeaders(t *testing.T) {
+	setupPOP3TestDB(t)
+	msg := models.Email{
+		FromAddress: "sender@example.org",
+		MsgID:       "child@example.org",
+		InReplyTo:   "<parent@example.org>",
+		References:  "<root@example.org> <parent@example.org>",
+	}
+	if _, err := db.Instance.Insert(&msg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Instance.Insert(&models.UserEmail{UserID: 1, EmailID: msg.Id}); err != nil {
+		t.Fatal(err)
+	}
 
 	a := action{}
-	session := &gopop.Session{
-		Ctx: &context.Context{
-			UserID: 1,
-		},
+	session := &gopop.Session{Ctx: &context.Context{UserID: 1}}
+	retr, _, err := a.Retr(session, int64(msg.Id))
+	if err != nil {
+		t.Fatal(err)
 	}
-	got, got1, err := a.Retr(session, 301)
-
-	_, _, _ = got, got1, err
+	top, err := a.Top(session, int64(msg.Id), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(top, "\r\n") || strings.Contains(top, "\r\n\r\n") {
+		t.Fatal("TOP 0 should end at the header separator once gopop appends CRLF")
+	}
+	oneLine, err := a.Top(session, int64(msg.Id), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, body, ok := strings.Cut(oneLine, "\r\n\r\n"); !ok || body == "" || strings.Contains(body, "\r\n") {
+		t.Fatal("TOP 1 should include exactly one body line")
+	}
+	for cmd, raw := range map[string]string{"RETR": retr, "TOP": top} {
+		r, err := mail.CreateReader(strings.NewReader(raw + "\r\n"))
+		if err != nil {
+			t.Fatalf("%s: %v", cmd, err)
+		}
+		if r.Header.Get("Message-ID") != "<"+msg.MsgID+">" ||
+			r.Header.Get("In-Reply-To") != msg.InReplyTo || r.Header.Get("References") != msg.References {
+			t.Fatalf("%s: unexpected thread headers: %s", cmd, raw)
+		}
+		r.Close()
+	}
 }
 
 func Test_email(t *testing.T) {
@@ -59,7 +91,8 @@ func Test_email(t *testing.T) {
 
 }
 
-func TestPOP3MultiDomainAuth(t *testing.T) {
+func setupPOP3TestDB(t *testing.T) {
+	t.Helper()
 	oldDB := db.Instance
 	oldConfig := config.Instance
 	t.Cleanup(func() {
@@ -77,7 +110,10 @@ func TestPOP3MultiDomainAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Instance.Close() })
+}
 
+func TestPOP3MultiDomainAuth(t *testing.T) {
+	setupPOP3TestDB(t)
 	uA := models.User{Account: "same@domain-a.test", Name: "A", Password: password.Encode("pass-a")}
 	uB := models.User{Account: "same@domain-b.test", Name: "B", Password: password.Encode("pass-b")}
 	if _, err := db.Instance.Insert(&uA, &uB); err != nil {

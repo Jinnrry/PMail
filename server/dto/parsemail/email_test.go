@@ -371,3 +371,17 @@ func TestReplyToForSpamFeatures(t *testing.T) {
 		}
 	}
 }
+
+func TestThreadHeadersMultipleParentsAndLegacyMail(t *testing.T) {
+	for _, parents := range []string{"<first@example.com> <second@example.com>", ""} {
+		stored := models.Email{MsgID: "child@example.com", FromAddress: "a@example.com", InReplyTo: parents}
+		raw := NewEmailFromModel(stored).BuildBytes(nil, false)
+		msg, err := stdmail.ReadMessage(bytes.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if msg.Header.Get("In-Reply-To") != parents || msg.Header.Get("References") != "" {
+			t.Fatalf("parents=%q: unexpected thread headers: %v", parents, msg.Header)
+		}
+	}
+}
