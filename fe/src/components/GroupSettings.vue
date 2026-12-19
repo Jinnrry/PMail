@@ -1,220 +1,118 @@
 <template>
-  <div class="settings-card">
-    <div class="settings-header">
-      <h3>{{ lang.email_folders }}</h3>
-      <p class="settings-desc">{{ lang.email_folders_desc }}</p>
+  <section class="folder-settings">
+    <div class="panel-heading">
+      <div>
+        <h2>{{ lang.folders }}</h2>
+        <p>{{ lang.email_folders_desc }}</p>
+      </div>
+      <button class="btn primary add-root-btn" @click="createFolder()">
+        <PMIcon name="Plus" :size="16" />{{ lang.addFolder }}
+      </button>
     </div>
-
-    <div class="tree-container">
+    <div class="settings-list">
       <el-tree
-        :expand-on-click-node="false"
+        v-if="data.length"
         :data="data"
-        :defaultExpandAll="true"
+        :indent="14"
+        :expand-on-click-node="false"
+        default-expand-all
         class="custom-tree"
       >
         <template #default="{ node, data }">
           <div class="tree-node-content">
-            <div class="node-label">
-              <el-icon class="folder-icon"><Folder /></el-icon>
-              <span v-if="data.id !== -1">{{ data.label }}</span>
-              <el-input
-                v-if="data.id === -1"
-                v-model="data.label"
-                size="small"
-                :placeholder="lang.folder_name"
-                class="node-input"
-                @blur="onInputBlur(data)"
-                @keyup.enter="$event.target.blur()"
-                ref="newInput"
-                autofocus
-              ></el-input>
-            </div>
-            
-            <div class="node-actions" v-if="data.id !== 0">
-              <el-button @click.stop="add(data)" size="small" type="primary" text bg class="action-btn">
-                <el-icon><Plus /></el-icon>
-              </el-button>
-              <el-button @click.stop="del(node, data)" size="small" type="danger" text bg class="action-btn">
-                <el-icon><Delete /></el-icon>
-              </el-button>
+            <PMIcon name="Folder" :size="18" />
+            <span class="node-name">{{ data.label }}</span>
+            <div class="node-actions">
+              <IconButton name="Plus" :size="17" :label="lang.newChild" @click.stop="add(data, node)" />
+              <IconButton name="Trash2" :size="16" :label="lang.delete" @click.stop="del(data)" />
             </div>
           </div>
         </template>
       </el-tree>
+      <div v-else class="settings-empty">{{ lang.noFolders }}</div>
     </div>
-
-    <div class="form-actions">
-      <el-button type="primary" @click="addRoot" class="add-root-btn" plain>
-        <el-icon><Plus /></el-icon> {{ lang.add_group }}
-      </el-button>
-    </div>
-  </div>
+  </section>
 </template>
-
 <script setup>
-import { reactive, toRaw, watch } from "vue";
-import useGroupStore from "../stores/group";
-import lang from "../i18n/i18n";
-import { http } from "@/utils/axios";
-import { ElMessage } from "element-plus";
-import { Folder, Delete, Plus } from "@element-plus/icons-vue";
+import { createFolder } from '@/utils/createFolder'
+import { computed } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import useGroupStore from '@/stores/group'
+import { http } from '@/utils/axios'
+import lang from '@/i18n/i18n'
+import PMIcon from './PMIcon.vue'
+import IconButton from './IconButton.vue'
 
-const groupStore = useGroupStore();
-const data = reactive([]);
-
-// Keep unfinished folder names out of the sidebar.
-watch(() => groupStore.tree, tree => {
-  data.splice(0, data.length, ...structuredClone(toRaw(tree)));
-}, { immediate: true });
-
-const del = function (node, dataObj) {
-  if (dataObj.id !== -1) {
-    http.post("/api/group/del", { id: dataObj.id }).then((res) => {
-      if (res.errorNo !== 0) {
-        ElMessage({ message: res.errorMsg, type: "error" });
-      } else {
-        groupStore.refresh();
-      }
-    });
-  } else {
-    const pc = node.parent.childNodes;
-    for (let i = 0; i < pc.length; i++) {
-      if (pc[i].id === node.id) {
-        pc.splice(i, 1);
-        return;
-      }
-    }
+const group = useGroupStore()
+const data = computed(() => group.tree.filter((folder) => folder.id > 0))
+async function del(folder) {
+  const confirmed = await ElMessageBox.confirm(lang.deleteFolder, folder.label, {
+    type: 'warning',
+    confirmButtonText: lang.delete,
+    cancelButtonText: lang.cancel,
+  }).catch(() => false)
+  if (!confirmed) return
+  try {
+    const res = await http.post('/api/group/del', { id: folder.id })
+    if (res.errorNo !== 0) throw new Error(res.errorMsg)
+    await group.refresh()
+  } catch (e) {
+    ElMessage.error(e.message || lang.fail)
   }
-};
-
-const add = function (item) {
-  if (item.children == null) {
-    item.children = [];
-  }
-  item.children.push({
-    children: [],
-    label: "",
-    id: -1,
-    parent_id: item.id,
-  });
-};
-
-const addRoot = function () {
-  data.push({
-    children: [],
-    label: "",
-    id: -1,
-    parent_id: 0,
-  });
-};
-
-const onInputBlur = function (item) {
-  if (item.label !== "") {
-    http.post("/api/group/add", { name: item.label, parent_id: item.parent_id })
-      .then((res) => {
-        if (res.errorNo !== 0) {
-          ElMessage({ message: res.errorMsg, type: "error" });
-        } else {
-          groupStore.refresh();
-        }
-      });
-  }
-};
+}
+async function add(parent, node) {
+  if (await createFolder(parent)) node.expand()
+}
 </script>
-
 <style scoped>
-.settings-card {
-  padding: 0;
-}
-
-.settings-header {
-  margin-bottom: 24px;
-}
-
-.settings-header h3 {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--pm-text-primary);
-  margin: 0 0 8px 0;
-}
-
-.settings-desc {
-  font-size: 14px;
-  color: var(--pm-text-secondary);
-  margin: 0;
-}
-
-.tree-container {
-  background: var(--pm-bg-secondary);
-  border: 1px solid var(--pm-border-color);
-  border-radius: var(--pm-radius-sm);
-  padding: 16px;
-  margin-bottom: 24px;
-}
-
 .custom-tree {
-  background: transparent;
+  background: none;
+  color: var(--ink);
+  padding: 6px 10px;
+  --el-tree-node-hover-bg-color: var(--grey);
 }
-
+.custom-tree :deep(.el-tree-node__content) {
+  height: auto;
+  min-height: 56px;
+  border-radius: 8px;
+}
+.custom-tree :deep(.el-tree-node__expand-icon) {
+  flex: none;
+}
 .tree-node-content {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  width: 100%;
-  padding-right: 16px;
+  flex: 1;
+  min-width: 0;
+  gap: 12px;
+  padding: 8px 6px;
 }
-
-.node-label {
-  display: flex;
-  align-items: center;
-  font-size: 14px;
-  color: var(--pm-text-primary);
+.tree-node-content > svg {
+  color: var(--blue);
 }
-
-.folder-icon {
-  margin-right: 8px;
-  color: var(--pm-primary-color);
-  font-size: 16px;
+.node-name {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-
-.node-input {
-  width: 200px;
-  margin-left: 8px;
-}
-
 .node-actions {
   display: flex;
   gap: 4px;
-  opacity: 0;
-  transition: opacity 0.2s;
 }
-
-.tree-node-content:hover .node-actions {
-  opacity: 1;
+.node-actions button:last-child:hover {
+  color: var(--red);
 }
-
-.action-btn {
-  padding: 4px 8px;
-  height: 24px;
-}
-
-.form-actions {
-  display: flex;
-  justify-content: flex-start;
-}
-
-.add-root-btn {
-  border-radius: var(--pm-radius-sm);
-}
-
-/* Override element-plus tree hover styles */
-:deep(.el-tree-node__content) {
-  height: 40px;
-  border-radius: var(--pm-radius-sm);
-  margin-bottom: 4px;
-}
-
-:deep(.el-tree-node__content:hover) {
-  background-color: var(--pm-bg-hover);
+@container panel (max-width:480px) {
+  .custom-tree {
+    padding: 4px;
+  }
+  .tree-node-content {
+    gap: 6px;
+    padding: 8px 0;
+  }
+  .node-actions {
+    gap: 0;
+  }
 }
 </style>

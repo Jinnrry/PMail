@@ -303,3 +303,37 @@ if (browserLang.toLowerCase().startsWith("zh")) {
 }
 
 export default lang;
+
+const labels = {
+  rulesIntro:['收到新邮件时，按优先级处理符合条件的邮件。','Apply rules to incoming mail in priority order.'],
+  allIncoming:['所有来信','All incoming mail'],newRule:['新建规则','New rule'],userIntro:['管理邮箱账号和登录状态。','Manage mailbox accounts and sign-in access.'],
+  accountStatus:['账号状态','Account status'],activeAccount:['已启用','Enabled'],inactiveAccount:['已禁用','Disabled'],
+  addFolder:['新建文件夹','New folder'],noFolders:['暂无自定义文件夹','No custom folders yet'],newChild:['添加子文件夹','New subfolder'],
+  dnsHost:['主机记录','Host'],dnsValue:['记录值','Value'],emptyPlugins:['尚未安装插件','No plugins installed'],
+  confirm:['确认','Confirm'],noUsers:['暂无用户','No users yet'],
+  compose:['写邮件','Compose'], inbox:['收件箱','Inbox'], outbox:['已发送','Sent'],
+  showQuote:['展开原邮件','Show original'],hideQuote:['收起原邮件','Hide original'],
+  sendTo:['发给','To'],senderShort:['发件人','From'],toShort:['收件人','To'],ccShort:['抄送','Cc'],bccShort:['密送','Bcc'],
+  drafts:['草稿箱','Drafts'], trash:['已删除','Trash'], junk:['垃圾邮件','Junk'], starred:['星标邮件','Starred'],
+  star:['添加星标','Add star'],unstar:['取消星标','Remove star'], unread:['未读','Unread'], all:['全部','All'],
+  withFiles:['有附件','Attachments'], oldest:['最早在前','Oldest first'], newest:['最新在前','Newest first'],
+  folders:['我的文件夹','My folders'], select:['批量选择','Select messages'], unselect:['退出多选','Exit selection'],
+  selected:['已选','Selected'], refresh:['刷新','Refresh'],markUnread:['标为未读','Mark unread'], prior:['上一封','Previous message'],
+  following:['下一封','Next message'], more:['更多操作','More actions'], expand:['专注阅读','Focus mode'], collapse:['退出专注阅读','Exit focus'],
+  back:['返回邮箱','Back to mail'], openNav:['打开导航','Open navigation'], hideNav:['收起导航','Hide navigation'],
+  senderMissing:['未知发件人','Unknown sender'], noSubject:['（无主题）','(No subject)'], noTo:['未填写收件人','No recipients'],
+  noMail:['这里还没有邮件','No messages here'], noMatch:['未找到匹配的邮件','No matches'],clear:['清除筛选','Clear filters'],
+  choose:['选择一封邮件阅读','Select a message to read'],chooseRows:['请先选择邮件','Select messages first'],
+  undo:['撤销','Undo'],moved:['已移至','Moved to'],removed:['已删除','Deleted'],permanent:['彻底删除','Delete forever'],
+  permanentWarn:['邮件将被永久删除，无法撤销。','Permanently delete these messages? This cannot be undone.'],
+  undone:['已撤销','Undone'],updated:['已更新','Updated'],download:['下载','Download'], close:['关闭','Close'],
+  saveDraft:['存草稿','Save draft'], draftSaved:['草稿已保存','Draft saved'], editDraft:['继续编辑','Edit draft'],
+  draftCleanup:['邮件已提交，原草稿未能移除','Submitted, but the original draft could not be removed'],
+  full:['切换宽屏','Toggle wide mode'],writeHere:['在这里写下正文…','Write a message…'],
+  accountSecurity:['账号安全','Security'],personal:['个人设置','Personal'],admin:['管理员','Administration'],
+  rulesTitle:['收信规则','Mail rules'],copy:['复制','Copy'],copied:['已复制','Copied'],setupTitle:['初始化配置','Set up PMail'],
+  prev:['上一步','Back'],loginTitle:['登录邮箱','Sign in'],deleteFolder:['删除此文件夹和所有子文件夹？','Remove this folder and all subfolders?'],
+  retry:['重试','Retry'],saveFailed:['草稿保存失败，请重试','Could not save draft. Retry.'],recipientHint:['输入地址后按回车','Type an address and press Enter'],
+  folderAdded:['已新建文件夹','Folder created'],unknownDate:['',''], ruleHint:['优先级数字越大，规则越先执行。','Higher priority numbers run first.']
+}
+for (const [key, translations] of Object.entries(labels)) lang[key]=translations[lang.lang==='zhCn'?0:1]

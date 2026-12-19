@@ -1,24 +1,323 @@
 @import './base.css';
+@import './mail.css';
 
 #app {
-  margin: 0 auto;
-  padding: 0;
   height: 100vh;
-  width: 100vw;
-  font-weight: normal;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  color: var(--pm-text-primary);
-  background-color: var(--pm-bg-primary);
+  height: 100dvh;
   overflow: hidden;
 }
-
-/* Mobile sidebar drawer: remove inner padding so background can be full-bleed */
-.mobile-aside-drawer {
-  background: transparent;
+:root {
+  --pm-primary-color: #2765f6;
+  --el-color-primary: var(--pm-primary-color);
 }
+.pm-ui .search input {
+  font-size: 14px;
+}
+.pm-ui button {
+  letter-spacing: normal;
+}
+.pm-ui .ib svg,
+.pm-ui .tools svg,
+.pm-ui .folder svg {
+  stroke-width: 1.8;
+}
+button.folder {
+  justify-content: flex-start;
+}
+.pm-ui .folder.active,
+.pm-ui .folder:hover {
+  color: var(--blue);
+}
+.pm-ui .profile {
+  justify-content: flex-start;
+}
+.pm-ui .file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+}
+.pm-ui .paper {
+  background: var(--file);
+}
+.pm-ui .files-label {
+  color: var(--sub);
+}
+.sender-meta {
+  overflow-wrap: anywhere;
+}
+.pm-ui .sender-meta .to {
+  color: var(--sub);
+  display: flex;
+  justify-content: flex-start;
+}
+.pm-ui .sender-meta .to:hover {
+  color: var(--blue);
+}
+.pm-ui .filters button:not(.ib) {
+  color: var(--sub);
+}
+.pm-ui .filters .on:not(.ib),
+.pm-ui .filters .link:not(.ib) {
+  color: var(--blue);
+}
+.pm-ui .open-mail {
+  justify-content: flex-start;
+  align-items: stretch;
+}
+.pm-ui .row-flag .ib {
+  margin-left: 0;
+}
+.pm-ui .row-flag {
+  pointer-events: none;
+}
+.pm-ui .row-flag .ib {
+  pointer-events: auto;
+}
+.pm-ui .sender {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 16px;
+  margin-block: 18px;
+}
+.pm-ui .file:hover,
+.pm-ui .folder:hover {
+  background: var(--sky);
+}
+.pm-ui .responses .btn {
+  gap: 7px;
+}
+.pm-ui .row-top,
+.pm-ui .group-head {
+  gap: 10px;
+}
+.mail-pages {
+  padding: 6px;
+  justify-content: center;
+  border-top: 1px solid var(--line);
+}
+.pm-ui .warning {
+  background: #fff4db;
+  color: #8c5504;
+}
+.pm-ui .ib {
+  color: var(--sub);
+}
+.pm-ui .lit,
+.pm-ui .lit:hover {
+  color: #ffb11b;
+}
+.pm-ui .flight {
+  min-height: 0;
+}
+.pm-ui .field {
+  display: flex;
+  align-items: center;
+}
+.pm-ui .fields {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.pm-ui .between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.pm-ui .setup-box .fields {
+  min-width: 0;
+}
+.pm-ui .setup-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.pm-ui .dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.pm-ui .rail nav {
+  min-height: 0;
+}
+@media (pointer: coarse) {
+  .row .dim {
+    opacity: 1;
+  }
+}
+@media (max-width: 760px) {
+  .mail-pages {
+    padding: 4px;
+  }
+  .pm-ui input {
+    font-size: 16px;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #181f2a;
+    --grey: #222c3a;
+    --nav: #121a26;
+    --ink: #edf3fc;
+    --sub: #b1bfd3;
+    --muted: #98abc5;
+    --line: #2f3b4d;
+    --sky: #21385b;
+    --blue: #8cb7ff;
+    --red: #ff8891;
+    --green: #60ccae;
+    --pm-primary-color: #568fff;
+  }
+  .pm-ui .flight {
+    filter: brightness(0.5) saturate(0.85);
+  }
+  .pm-ui .horizon,
+  .pm-ui .setup aside {
+    background-blend-mode: soft-light;
+  }
+  .pm-ui .rail footer {
+    background: var(--nav);
+    border-color: var(--line);
+  }
+  .pm-ui .folder,
+  .pm-ui .body,
+  .pm-ui .subject,
+  .pm-ui .setup li span {
+    color: var(--sub);
+  }
+  .pm-ui .row time,
+  .pm-ui .preview,
+  .pm-ui .list-address,
+  .pm-ui .group-head {
+    color: var(--muted);
+  }
+  .pm-ui .row.unread time {
+    color: var(--blue);
+  }
+  .pm-ui .unread .subject,
+  .pm-ui .body,
+  .pm-ui .ib:hover,
+  .pm-ui .btn:not(.primary):hover {
+    color: var(--ink);
+  }
+  .pm-ui .folder.active,
+  .pm-ui .setup li.done span {
+    background: var(--sky);
+    color: var(--blue);
+  }
 
-.mobile-aside-drawer .el-drawer__body {
-  padding: 0 !important;
-  background: transparent;
+  .pm-ui .row:not(.selected):hover,
+  .pm-ui .search kbd {
+    background: var(--grey);
+  }
+  .pm-ui .primary,
+  .pm-ui .setup li.now span {
+    background: #2765ed;
+    border-color: #357aff;
+    color: white;
+  }
+  .pm-ui .btn:not(.primary),
+  .pm-ui .file,
+  .pm-ui .field,
+  .pm-ui .group-head,
+  .pm-ui .search kbd,
+  .pm-ui .setup-box,
+  .pm-ui .setup li span {
+    border-color: var(--line);
+  }
+  .pm-ui .btn:not(.primary):hover,
+  .pm-ui .ib:hover {
+    background: var(--grey);
+  }
+  .pm-ui .initial {
+    background: var(--sky);
+    color: #aacaff;
+  }
+  .pm-ui .warning {
+    background: #402c14;
+    color: #ffda97;
+  }
+}
+.rows,
+.rail nav,
+.reading,
+.scroll {
+  overflow-y: auto;
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.search input,
+.field input {
+  outline: none;
+}
+.pm-ui .search:focus-within,
+.pm-ui .field:focus-within {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px var(--sky);
+}
+.pm-ui .mail-pages + .fab {
+  bottom: 52px;
+}
+.pm-ui .lit svg {
+  fill: currentColor;
+}
+.undo-bar {
+  position: fixed;
+  bottom: 32px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #182338;
+  color: white;
+  padding: 13px 20px;
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  z-index: 9;
+  display: flex;
+  gap: 24px;
+  white-space: nowrap;
+}
+.undo-bar button {
+  color: #99c1ff;
+}
+.pm-ui button.ib {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+.pm-ui button.ib:hover {
+  background: var(--grey);
+}
+.pm-ui button.ib:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.pm-ui button.back,
+.pm-ui button.drawer-btn {
+  display: none;
+}
+.pm-ui .collapsed button.drawer-btn {
+  display: inline-flex;
+}
+@media (max-width: 1080px) {
+  .pm-ui button.drawer-btn {
+    display: inline-flex;
+  }
+}
+@media (max-width: 760px) {
+  .pm-ui button.back {
+    display: inline-flex;
+  }
+  .pm-ui button.fullscreen {
+    display: none;
+  }
+}
+.el-loading-mask.el-loading-fade-leave-active {
+  pointer-events: none;
+}
+.load-line {
+  height: 2px;
+  margin-bottom: -2px;
+  background: var(--blue);
 }
