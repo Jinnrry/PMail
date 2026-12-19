@@ -2,11 +2,10 @@ package controllers
 
 import (
 	"encoding/json"
-	"github.com/Jinnrry/pmail/config"
 	"github.com/Jinnrry/pmail/db"
 	"github.com/Jinnrry/pmail/dto/response"
 	"github.com/Jinnrry/pmail/models"
-	"github.com/Jinnrry/pmail/utils/array"
+	accountutil "github.com/Jinnrry/pmail/utils/account"
 	"github.com/Jinnrry/pmail/utils/context"
 	"github.com/Jinnrry/pmail/utils/password"
 	log "github.com/sirupsen/logrus"
@@ -46,10 +45,16 @@ func CreateUser(ctx *context.Context, w http.ResponseWriter, req *http.Request) 
 		return
 	}
 
+	normalizedAccount, err := accountutil.NormalizeStorageAccount(reqData.Account)
+	if err != nil {
+		response.NewErrorResponse(response.ParamsError, err.Error(), "").FPrint(w)
+		return
+	}
+
 	var user models.User
 	user.Name = reqData.Username
 	user.Password = password.Encode(reqData.Password)
-	user.Account = reqData.Account
+	user.Account = normalizedAccount
 
 	_, err = db.Instance.Insert(&user)
 	if err != nil {
@@ -106,10 +111,7 @@ func UserList(ctx *context.Context, w http.ResponseWriter, req *http.Request) {
 }
 
 func Info(ctx *context.Context, w http.ResponseWriter, req *http.Request) {
-
-	domains := config.Instance.Domains
-	domains = array.Difference(domains, []string{config.Instance.Domain})
-	domains = append([]string{config.Instance.Domain}, domains...)
+	domains := accountutil.AllowedDomainsForAccount(ctx.UserAccount)
 
 	response.NewSuccessResponse(map[string]any{
 		"account":  ctx.UserAccount,
@@ -147,7 +149,7 @@ func EditUser(ctx *context.Context, w http.ResponseWriter, req *http.Request) {
 			log.Errorf("SQL Error: %+v", err)
 		}
 	} else {
-		_, err = db.Instance.Where("account=?", reqData.Account).Get(&user)
+		_, err = db.Instance.Where("LOWER(account)=LOWER(?)", reqData.Account).Get(&user)
 		if err != nil {
 			log.Errorf("SQL Error: %+v", err)
 		}

@@ -1,32 +1,21 @@
 package imap_server
 
 import (
-	"database/sql"
 	"github.com/Jinnrry/pmail/db"
-	"github.com/Jinnrry/pmail/models"
-	"github.com/Jinnrry/pmail/utils/errors"
+	accountutil "github.com/Jinnrry/pmail/utils/account"
 	"github.com/Jinnrry/pmail/utils/password"
 	"github.com/emersion/go-imap/v2"
 	log "github.com/sirupsen/logrus"
-	"strings"
 )
 
 func (s *serverSession) Login(username, pwd string) error {
-	if strings.Contains(username, "@") {
-		args := strings.Split(username, "@")
-		username = args[0]
-	}
-
-	var user models.User
-
-	encodePwd := password.Encode(pwd)
-
-	_, err := db.Instance.Where("account =? and password =? and disabled = 0", username, encodePwd).Get(&user)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	user, err := accountutil.FindActiveUserForLogin(db.Instance, username)
+	if err != nil {
 		log.WithContext(s.ctx).Errorf("%+v", err)
 	}
 
-	if user.ID > 0 {
+	encodePwd := password.Encode(pwd)
+	if user != nil && user.ID > 0 && user.Password == encodePwd {
 		s.status = AUTHORIZED
 
 		s.ctx.UserID = user.ID

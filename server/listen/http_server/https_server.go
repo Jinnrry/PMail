@@ -11,6 +11,7 @@ import (
 	"github.com/Jinnrry/pmail/i18n"
 	"github.com/Jinnrry/pmail/models"
 	"github.com/Jinnrry/pmail/session"
+	accountutil "github.com/Jinnrry/pmail/utils/account"
 	"github.com/Jinnrry/pmail/utils/context"
 	"github.com/Jinnrry/pmail/utils/id"
 	"github.com/Jinnrry/pmail/utils/password"
@@ -156,9 +157,8 @@ func getLoginInfoByToken(token string) (models.User, error) {
 	if time.Now().Unix()-requestTimeStamp >= 5 {
 		return ret, errors.New("token expired")
 	}
-	var user models.User
-	db.Instance.Table("user").Where("account =? and disabled=0", account).Get(&user)
-	if user.ID == 0 {
+	user, err := accountutil.FindActiveUserForLogin(db.Instance, account)
+	if err != nil || user == nil || user.ID == 0 {
 		return ret, errors.New("account or password error")
 	}
 	tokenPwd := password.Md5Encode(fmt.Sprintf("%s%d", user.Password, requestTimeStamp))
@@ -166,5 +166,5 @@ func getLoginInfoByToken(token string) (models.User, error) {
 		return ret, errors.New("account or password error")
 	}
 
-	return user, nil
+	return *user, nil
 }

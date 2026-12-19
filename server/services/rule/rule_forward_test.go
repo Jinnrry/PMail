@@ -83,3 +83,51 @@ func TestForwardToLocalUserRejectsSelfLoop(t *testing.T) {
 		t.Fatalf("expected self-loop error, got %v", err)
 	}
 }
+
+func TestForwardAcrossDomainScopedSamePrefixAllowed(t *testing.T) {
+	oldConfig := config.Instance
+	oldDB := db.Instance
+	defer func() {
+		config.Instance = oldConfig
+		db.Instance = oldDB
+	}()
+
+	config.Instance = &config.Config{
+		Domain:  "domain-a.test",
+		Domains: []string{"domain-a.test", "domain-b.test"},
+	}
+
+	engine, err := xorm.NewEngine("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close()
+	db.Instance = engine
+
+	if err := engine.Sync2(&models.User{}, &models.UserEmail{}); err != nil {
+		t.Fatal(err)
+	}
+
+	uA := &models.User{Account: "admin@domain-a.test", Name: "AdminA"}
+	uB := &models.User{Account: "admin@domain-b.test", Name: "AdminB"}
+	if _, err := engine.Insert(uA, uB); err != nil {
+		t.Fatal(err)
+	}
+
+	email := &parsemail.Email{MessageId: 456, Status: 0}
+	if err := doForward(&context.Context{}, email, "admin@domain-b.test", uA, nil); err != nil {
+		t.Fatalf("expected cross-domain forward to succeed, got %v", err)
+	}
+
+	var links []models.UserEmail
+	if err := engine.Table(&models.UserEmail{}).Where("email_id=?", email.MessageId).Find(&links); err != nil {
+		t.Fatal(err)
+	}
+	if len(links) != 1 || links[0].UserID != uB.ID {
+		t.Fatalf("expected forward link to uB (%d), got %+v", uB.ID, links)
+	}
+
+	if err := doForward(&context.Context{}, email, "admin@domain-a.test", uA, nil); err == nil || !strings.Contains(err.Error(), "loop forwarding to self") {
+		t.Fatalf("expected same-domain self-loop error, got %v", err)
+	}
+}

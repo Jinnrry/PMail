@@ -5,9 +5,9 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"github.com/Jinnrry/pmail/config"
 	"github.com/Jinnrry/pmail/dto/parsemail"
 	"github.com/Jinnrry/pmail/models"
+	accountutil "github.com/Jinnrry/pmail/utils/account"
 	"github.com/Jinnrry/pmail/utils/array"
 	"github.com/Jinnrry/pmail/utils/async"
 	"github.com/Jinnrry/pmail/utils/consts"
@@ -53,15 +53,17 @@ func Forward(ctx *context.Context, e *parsemail.Email, forwardAddress string, us
 
 	log.WithContext(ctx).Debugf("%s", b)
 
-	from := user.Account + "@" + config.Instance.Domains[0]
-	return forwardData(ctx, config.Instance.Domains[0], b, forwardAddress, from)
+	from := accountutil.DefaultEmailAddress(user.Account)
+	fromDomain := accountutil.DefaultDomain(user.Account)
+	return forwardData(ctx, fromDomain, b, forwardAddress, from)
 }
 
 func ForwardRaw(ctx *context.Context, e *parsemail.Email, rawEmailData []byte, forwardAddress string, user *models.User) error {
 	log.WithContext(ctx).Debugf("开始原始邮件转发")
 
-	from := user.Account + "@" + config.Instance.Domains[0]
-	return forwardData(ctx, config.Instance.Domains[0], rawEmailData, forwardAddress, from)
+	from := accountutil.DefaultEmailAddress(user.Account)
+	fromDomain := accountutil.DefaultDomain(user.Account)
+	return forwardData(ctx, fromDomain, rawEmailData, forwardAddress, from)
 }
 
 func forwardData(ctx *context.Context, fromDomain string, data []byte, forwardAddress string, from string) error {

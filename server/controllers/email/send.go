@@ -12,7 +12,7 @@ import (
 	"github.com/Jinnrry/pmail/hooks/framework"
 	"github.com/Jinnrry/pmail/i18n"
 	"github.com/Jinnrry/pmail/models"
-	"github.com/Jinnrry/pmail/utils/array"
+	accountutil "github.com/Jinnrry/pmail/utils/account"
 	"github.com/Jinnrry/pmail/utils/async"
 	"github.com/Jinnrry/pmail/utils/context"
 	"github.com/Jinnrry/pmail/utils/send"
@@ -69,20 +69,15 @@ func Send(ctx *context.Context, w http.ResponseWriter, req *http.Request) {
 	}
 
 	if reqData.From.Email != "" {
-		infos := strings.Split(reqData.From.Email, "@")
-		if len(infos) != 2 || !array.InArray(infos[1], config.Instance.Domains) {
+		fromLocal, fromDomain, hasDomain, parseErr := accountutil.Parse(reqData.From.Email)
+		if parseErr != nil || !hasDomain || !accountutil.CanSendAs(ctx.UserAccount, ctx.IsAdmin, fromLocal, fromDomain) {
 			response.NewErrorResponse(response.ParamsError, "params error", "").FPrint(w)
 			return
 		}
-		if !ctx.IsAdmin && infos[0] != ctx.UserAccount {
-			response.NewErrorResponse(response.ParamsError, "params error", "").FPrint(w)
-			return
-		}
-
 	}
 
 	if reqData.From.Email == "" {
-		reqData.From.Email = ctx.UserAccount + "@" + config.Instance.Domain
+		reqData.From.Email = accountutil.DefaultEmailAddress(ctx.UserAccount)
 	}
 
 	if reqData.From.Email == "" {

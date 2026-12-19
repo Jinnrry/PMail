@@ -11,6 +11,7 @@ import (
 	"github.com/Jinnrry/pmail/dto/parsemail"
 	"github.com/Jinnrry/pmail/models"
 	"github.com/Jinnrry/pmail/services/rule/match"
+	accountutil "github.com/Jinnrry/pmail/utils/account"
 	"github.com/Jinnrry/pmail/utils/context"
 	"github.com/Jinnrry/pmail/utils/send"
 	log "github.com/sirupsen/logrus"
@@ -101,7 +102,7 @@ func DoRule(ctx *context.Context, rule *dto.Rule, email *parsemail.Email, user *
 		if err != nil {
 			log.WithContext(ctx).Errorf("Forward Error:%v", err)
 		} else {
-			log.WithContext(ctx).Infof("Forward Success:%s@%s -> %s", user.Account, config.Instance.Domains[0], rule.Params)
+			log.WithContext(ctx).Infof("Forward Success:%s -> %s", accountutil.DefaultEmailAddress(user.Account), rule.Params)
 		}
 	case dto.MOVE:
 		doMove(ctx, rule, email, user)
@@ -121,10 +122,17 @@ func doForward(ctx *context.Context, email *parsemail.Email, forwardAddress stri
 	}
 
 	if isLocalDomain(domain) {
-		if strings.EqualFold(account, user.Account) {
-			return fmt.Errorf("loop forwarding to self: %s", forwardAddress)
+		if accountutil.IsDomainScoped(user.Account) {
+			if strings.EqualFold(account, accountutil.LocalPart(user.Account)) &&
+				strings.EqualFold(domain, accountutil.DomainPart(user.Account)) {
+				return fmt.Errorf("loop forwarding to self: %s", forwardAddress)
+			}
+		} else if db.Instance == nil {
+			if strings.EqualFold(account, user.Account) {
+				return fmt.Errorf("loop forwarding to self: %s", forwardAddress)
+			}
 		}
-		return forwardToLocalUser(ctx, email, account, forwardAddress)
+		return forwardToLocalUser(ctx, email, account, domain, forwardAddress, user)
 	}
 
 	if len(rawEmailData) > 0 {
@@ -137,24 +145,24 @@ func doForward(ctx *context.Context, email *parsemail.Email, forwardAddress stri
 	return send.Forward(ctx, email, forwardAddress, user)
 }
 
-func forwardToLocalUser(ctx *context.Context, email *parsemail.Email, account, forwardAddress string) error {
+func forwardToLocalUser(ctx *context.Context, email *parsemail.Email, account, domain, forwardAddress string, sourceUser *models.User) error {
 	if email.MessageId <= 0 {
 		return fmt.Errorf("email has not been saved before local forwarding")
 	}
 
-	var user models.User
-	has, err := db.Instance.Table(&models.User{}).
-		Where("LOWER(account)=LOWER(?) and disabled=0", account).
-		Get(&user)
+	user, err := accountutil.FindUserForRecipient(db.Instance, account, domain, true)
 	if err != nil {
 		return err
 	}
-	if !has {
+	if user == nil {
 		return fmt.Errorf("local forward user not found: %s", forwardAddress)
+	}
+	if sourceUser != nil && ((sourceUser.ID > 0 && user.ID == sourceUser.ID) || strings.EqualFold(user.Account, sourceUser.Account)) {
+		return fmt.Errorf("loop forwarding to self: %s", forwardAddress)
 	}
 
 	var ue models.UserEmail
-	has, err = db.Instance.Table(&models.UserEmail{}).
+	has, err := db.Instance.Table(&models.UserEmail{}).
 		Where("email_id=? and user_id=?", email.MessageId, user.ID).
 		Get(&ue)
 	if err != nil {

@@ -47,7 +47,7 @@
       <div class="dialog-content">
         <el-form label-position="top">
           <el-form-item :label="lang.account">
-            <el-input :disabled="editModel === 'edit'" v-model="editUserInfo.account"/>
+            <el-input :disabled="editModel === 'edit'" v-model="editUserInfo.account" placeholder="username or user@domain"/>
           </el-form-item>
 
           <el-form-item :label="lang.user_name">
@@ -147,7 +147,7 @@ const submit = function () {
     http.post('/api/user/edit', newData).then(res => {
       ElNotification({
         title: res.errorNo === 0 ? lang.succ : lang.fail,
-        message: res.errorNo === 0 ? "" : res.data,
+        message: res.errorNo === 0 ? "" : (res.errorMsg || res.data),
         type: res.errorNo === 0 ? 'success' : 'error',
       })
       if (res.errorNo === 0) {
@@ -166,7 +166,7 @@ const submit = function () {
     http.post('/api/user/create', newData).then(res => {
       ElNotification({
         title: res.errorNo === 0 ? lang.succ : lang.fail,
-        message: res.errorNo === 0 ? "" : res.data,
+        message: res.errorNo === 0 ? "" : (res.errorMsg || res.data),
         type: res.errorNo === 0 ? 'success' : 'error',
       })
       if (res.errorNo === 0) {
