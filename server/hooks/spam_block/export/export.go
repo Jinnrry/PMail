@@ -1,81 +1,167 @@
+// Command export takes a read-only snapshot of PMail messages as UTF-8 JSONL.
 package main
 
 import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"flag"
 	"fmt"
-	"github.com/Jinnrry/pmail/config"
-	"github.com/Jinnrry/pmail/db"
-	"github.com/Jinnrry/pmail/hooks/spam_block/tools"
-	"github.com/Jinnrry/pmail/models"
-	"github.com/spf13/cast"
+	"net/url"
 	"os"
+	"strconv"
+	"strings"
+
+	"github.com/Jinnrry/pmail/hooks/spam_block/tools"
+	_ "github.com/go-sql-driver/mysql"
+	_ "github.com/lib/pq"
+	_ "modernc.org/sqlite"
 )
 
-func getType(emailId int) int {
-	var ue models.UserEmail
-	_, err := db.Instance.Table(&ue).Where("email_id = ?", emailId).Limit(1).Get(&ue)
+type message struct {
+	Version     int      `json:"schema_version"`
+	Source      string   `json:"source"`
+	ID          string   `json:"source_id"`
+	Direction   string   `json:"direction"`
+	Subject     string   `json:"subject"`
+	Body        string   `json:"body"`
+	From        *string  `json:"from_domain"`
+	Reply       *string  `json:"reply_to_domain"`
+	SentAt      *string  `json:"sent_at"`
+	Size        int64    `json:"size"`
+	Links       []string `json:"link_domains"`
+	Attachments *int     `json:"attachment_count"`
+	SPF         *bool    `json:"spf_pass"`
+	DKIM        *bool    `json:"dkim_pass"`
+}
+
+func passed(v sql.NullInt64) *bool {
+	if !v.Valid {
+		return nil
+	}
+	b := v.Int64 == 1
+	return &b
+}
+
+func readMessage(rows *sql.Rows) (message, error) {
+	m := message{Version: 1, Source: "pmail", Direction: "received"}
+	var kind int
+	var from string
+	var reply, plain, markup, attachments sql.NullString
+	var spf, dkim sql.NullInt64
+	if err := rows.Scan(&m.ID, &kind, &m.Subject, &from, &reply, &plain, &markup, &m.SentAt, &m.Size, &attachments, &spf, &dkim); err != nil {
+		return m, err
+	}
+	m.From = tools.Domain(from)
+	var addresses []struct{ EmailAddress string }
+	if json.Unmarshal([]byte(reply.String), &addresses) == nil && len(addresses) > 0 {
+		m.Reply = tools.Domain(addresses[0].EmailAddress)
+	}
+	if kind == 1 {
+		m.Direction = "sent"
+	} else {
+		m.SPF = passed(spf)
+		m.DKIM = passed(dkim)
+	}
+	var parts []json.RawMessage
+	if attachments.String == "" || json.Unmarshal([]byte(attachments.String), &parts) == nil {
+		count := len(parts)
+		m.Attachments = &count
+	}
+	m.Body = tools.MailBody(markup.String, plain.String)
+	m.Links = tools.LinkDomains(markup.String + " " + m.Body)
+	return m, nil
+}
+
+func run(configPath, out string, id int64) (int, error) {
+	var cfg struct{ DBType, DBDSN string }
+	data, err := os.ReadFile(configPath)
 	if err != nil {
-		fmt.Println(err)
+		return 0, err
 	}
-	if ue.Status == 3 {
-		return 2
+	if json.Unmarshal(data, &cfg) != nil || cfg.DBDSN == "" {
+		return 0, errors.New("请检查数据库配置")
 	}
-
-	if ue.Status == 5 {
-		return 1
+	// Application initialization runs migrations. Open a separate, read-only connection.
+	if cfg.DBType == "sqlite" {
+		path, params, _ := strings.Cut(strings.TrimPrefix(cfg.DBDSN, "file:"), "?")
+		query, err := url.ParseQuery(params)
+		if err != nil {
+			return 0, errors.New("SQLite 参数无效")
+		}
+		query.Set("mode", "ro")
+		cfg.DBDSN = "file:" + path + "?" + query.Encode()
 	}
-
-	return 0
+	db, err := sql.Open(cfg.DBType, cfg.DBDSN)
+	if err != nil {
+		return 0, errors.New("数据库配置错误")
+	}
+	defer db.Close()
+	tx, err := db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return 0, errors.New("无法开启只读事务")
+	}
+	defer tx.Rollback()
+	query := "SELECT id,type,subject,from_address,reply_to,text,html,send_date,size,attachments,spf_check,dkim_check FROM email"
+	if id > 0 {
+		query += " WHERE id=" + strconv.FormatInt(id, 10)
+	}
+	rows, err := tx.Query(query + " ORDER BY id")
+	if err != nil {
+		return 0, errors.New("查询 email 失败，请核对表结构和读取权限")
+	}
+	defer rows.Close()
+	f, err := os.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return 0, err
+	}
+	complete := false
+	defer func() {
+		if !complete {
+			f.Close()
+			os.Remove(out)
+		}
+	}()
+	enc := json.NewEncoder(f)
+	count := 0
+	for rows.Next() {
+		m, err := readMessage(rows)
+		if err != nil {
+			return count, fmt.Errorf("第 %d 行读取失败 (%T)", count+1, err)
+		}
+		if err = enc.Encode(m); err != nil {
+			return count, err
+		}
+		count++
+	}
+	if rows.Err() != nil {
+		return count, errors.New("读取中断")
+	}
+	if err = f.Close(); err != nil {
+		return count, err
+	}
+	complete = true
+	return count, nil
 }
 
 func main() {
-	args := os.Args
-
-	var id int
-	if len(args) >= 2 {
-		id = cast.ToInt(args[1])
+	configPath := flag.String("config", "config/config.json", "PMail 配置路径")
+	out := flag.String("out", "pmail.jsonl", "新建的输出文件")
+	flag.Parse()
+	var id int64
+	if flag.NArg() > 0 {
+		var err error
+		id, err = strconv.ParseInt(flag.Arg(0), 10, 64)
+		if err != nil || id <= 0 || flag.NArg() != 1 {
+			fmt.Fprintln(os.Stderr, "可选位置参数为一个正整数邮件 ID")
+			os.Exit(2)
+		}
 	}
-
-	config.Init()
-	err := db.Init("test")
+	n, err := run(*configPath, *out, id)
 	if err != nil {
-		panic(err)
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
-	fmt.Println(config.Instance.DbDSN)
-
-	fmt.Println("文件第一列是分类，0表示正常邮件，1表示垃圾邮件，2表示诈骗邮件")
-
-	var start int
-	file, err := os.OpenFile("data.csv", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0777)
-	if err != nil {
-		fmt.Println(err)
-	}
-	defer file.Close()
-	for {
-		var emails []models.Email
-		if id > 0 {
-			db.Instance.Table(&models.Email{}).Where("id = ?", id).OrderBy("id").Find(&emails)
-		} else {
-			db.Instance.Table(&models.Email{}).Where("id > ?", start).OrderBy("id").Find(&emails)
-		}
-		if len(emails) == 0 {
-			break
-		}
-		for _, email := range emails {
-			start = email.Id
-			content := tools.Trim(tools.TrimHtml(email.Html.String))
-			if content == "" {
-				content = tools.Trim(email.Text.String)
-			}
-			_, err = file.WriteString(fmt.Sprintf("%d \t%s %s\n", getType(email.Id), email.Subject, content))
-			if err != nil {
-				fmt.Println(err)
-			}
-			//fmt.Printf("0 \t%s %s\n", email.Subject, trim(trimHtml(email.Html.String)))
-		}
-		if id > 0 {
-			break
-		}
-
-	}
-
+	fmt.Printf("已导出 %d 封邮件\n", n)
 }
