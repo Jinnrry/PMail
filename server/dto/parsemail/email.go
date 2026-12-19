@@ -198,6 +198,18 @@ func (e *Email) BuildBcc2String() string {
 	return users2String(e.Bcc)
 }
 
+// ReplyToHeader formats the reply addresses for both outgoing and IMAP headers.
+func (e *Email) ReplyToHeader() string {
+	var addresses []string
+	for _, user := range e.ReplyTo {
+		if user != nil && user.EmailAddress != "" {
+			address := mail.Address{Name: user.Name, Address: user.EmailAddress}
+			addresses = append(addresses, address.String())
+		}
+	}
+	return strings.Join(addresses, ", ")
+}
+
 func NewEmailFromModel(d models.Email) *Email {
 
 	var To []*User
@@ -277,7 +289,23 @@ func NewEmailFromReader(to []string, r io.Reader, size int) *Email {
 	}
 
 	ret.Cc = buildUsers(m.Header.Values("Cc"))
-	ret.ReplyTo = buildUsers(m.Header.Values("ReplyTo"))
+	if values := m.Header.Values("Reply-To"); len(values) > 0 {
+		for _, value := range values {
+			addresses, err := mail.ParseAddressList(value)
+			if err != nil {
+				continue
+			}
+			// Address names are plain text. HTML escaping would change the IMAP header.
+			for _, address := range addresses {
+				ret.ReplyTo = append(ret.ReplyTo, &User{
+					Name:         address.Name,
+					EmailAddress: address.Address,
+				})
+			}
+		}
+	} else {
+		ret.ReplyTo = buildUsers(m.Header.Values("ReplyTo"))
+	}
 	ret.Sender = buildUser(m.Header.Get("Sender"))
 	if ret.Sender == nil {
 		ret.Sender = ret.From
@@ -458,10 +486,10 @@ func (e *Email) ForwardBuildBytes(ctx *context.Context, sender *models.User, for
 	var b bytes.Buffer
 
 	forwardUser := buildUser(forwardAddress)
-	to := []*mail.Address{{forwardUser.Name, forwardUser.EmailAddress}}
+	to := []*mail.Address{{Name: forwardUser.Name, Address: forwardUser.EmailAddress}}
 
 	senderEmailAddress := fmt.Sprintf("%s@%s", sender.Account, config.Instance.Domains[0])
-	senderAddress := []*mail.Address{{sender.Name, senderEmailAddress}}
+	senderAddress := []*mail.Address{{Name: sender.Name, Address: senderEmailAddress}}
 	// Create our mail header
 	var h mail.Header
 	h.SetDate(time.Now())
@@ -469,7 +497,7 @@ func (e *Email) ForwardBuildBytes(ctx *context.Context, sender *models.User, for
 	h.SetAddressList("Sender", senderAddress)
 	h.SetAddressList("To", to)
 	if e.From != nil && e.From.EmailAddress != "" {
-		h.SetAddressList("Reply-To", []*mail.Address{{e.From.Name, e.From.EmailAddress}})
+		h.SetAddressList("Reply-To", []*mail.Address{{Name: e.From.Name, Address: e.From.EmailAddress}})
 		h.Set("X-Original-From", e.From.Build())
 	}
 	h.Set("X-Forwarded-By", senderEmailAddress)
@@ -602,7 +630,7 @@ func (e *Email) BuildPart(ctx *context.Context, loc []int) []byte {
 func (e *Email) BuildBytes(ctx *context.Context, dkim bool) []byte {
 	var b bytes.Buffer
 
-	from := []*mail.Address{{e.From.Name, e.From.EmailAddress}}
+	from := []*mail.Address{{Name: e.From.Name, Address: e.From.EmailAddress}}
 	to := []*mail.Address{}
 	for _, user := range e.To {
 		to = append(to, &mail.Address{
@@ -636,6 +664,9 @@ func (e *Email) BuildBytes(ctx *context.Context, dkim bool) []byte {
 	h.SetAddressList("From", from)
 	h.SetAddressList("Sender", from)
 	h.SetAddressList("To", to)
+	if replyTo := e.ReplyToHeader(); replyTo != "" {
+		h.Set("Reply-To", replyTo)
+	}
 	h.SetText("Subject", e.Subject)
 	if len(e.Cc) != 0 {
 		cc := []*mail.Address{}

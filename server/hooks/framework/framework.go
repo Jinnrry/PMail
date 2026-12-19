@@ -40,7 +40,7 @@ type HookDTO struct {
 	Ctx           *context.Context // 上下文
 	Email         *parsemail.Email // 邮件内容
 	EmailByte     *[]byte          // 未解析前的文件内容
-	ErrMap        map[string]error // 错误信息
+	ErrMap        deliveryErrors   // 错误信息
 	UserEmail     []*models.UserEmail
 }
 

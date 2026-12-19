@@ -26,7 +26,7 @@
           </el-button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item @click="move(group.id,group.name)" v-for="group in groupList" :key="group.id">
+              <el-dropdown-item @click="move(group.id,group.name)" v-for="group in groupStore.destinations" :key="group.id">
                 {{ group.name }}
               </el-dropdown-item>
             </el-dropdown-menu>
@@ -46,7 +46,7 @@
                 class="modern-mail-table"
                 @row-click="rowClick"
                 @selection-change="selectionChange"
-                :row-style="rowStyle"
+                :row-class-name="mailRowClass"
       >
         <el-table-column type="selection" width="40"/>
 
@@ -66,7 +66,7 @@
 
         <el-table-column min-width="250">
           <template #default="scope">
-            <div class="mail-row-content" :class="{'is-unread': !scope.row.is_read}">
+            <div class="mail-row-content">
               <div class="mail-main-info">
                 <div class="mail-sender">
                   {{ scope.row.sender.Name !== '' ? scope.row.sender.Name : scope.row.sender.EmailAddress }}
@@ -88,7 +88,8 @@
           background
           layout="prev, pager, next"
           :page-count="totalPage"
-          @current-change="pageChange"
+          :current-page="currentPage"
+          @update:current-page="updateList"
       />
     </div>
   </div>
@@ -98,7 +99,7 @@
 import {EpArrowDownBold} from "vue-icons-plus/ep";
 import {Delete, View, Folder, EditPen, Warning, CircleCheck, Switch} from "@element-plus/icons-vue";
 import {useRouter} from 'vue-router'
-import {ref, watch} from 'vue'
+import {computed, ref, watch} from 'vue'
 import useGroupStore from '../stores/group'
 import lang from '../i18n/i18n';
 import {http} from "@/utils/axios";
@@ -106,42 +107,36 @@ import {ElMessage, ElMessageBox} from "element-plus";
 
 const router = useRouter();
 const groupStore = useGroupStore()
-const groupList = ref([])
 const taskTableDataRef = ref(null)
 const selectedRows = ref([])
-let tag = groupStore.tag;
-
-if (tag === "") {
-  tag = '{"type":0,"status":-1}'
-}
-
-watch(groupStore, async (newV) => {
-  tag = newV.tag;
-  if (tag === "") {
-    tag = '{"type":0,"status":-1}'
-  }
-  data.value = []
-  updateList()
-})
-
+const tag = computed(() => groupStore.tag || '{"type":0,"status":-1}')
 const data = ref([])
 const totalPage = ref(0)
+const currentPage = ref(1)
+let request = 0
 
-const updateList = function () {
-  http.post("/api/email/list", {tag: tag, page_size: 15}).then(res => {
-    data.value = res.data.list || []
-    totalPage.value = res.data.total_page || 0
+const updateList = async (page = currentPage.value) => {
+  const id = ++request
+  const res = await http.post("/api/email/list", {
+    tag: tag.value,
+    keyword: groupStore.keyword,
+    page_size: 15,
+    current_page: page
   })
+  if (id !== request || res.errorNo !== 0) return
+  // Deleting or moving the last row can remove a page.
+  const lastPage = Math.max(res.data.total_page, 1)
+  if (page > lastPage) return updateList(lastPage)
+  currentPage.value = page
+  totalPage.value = res.data.total_page
+  data.value = res.data.list || []
 }
 
-const updateGroupList = function () {
-  http.post("/api/group/list").then(res => {
-    groupList.value = res.data || []
-  })
-}
-
-updateList()
-updateGroupList()
+watch([tag, () => groupStore.keyword], () => {
+  data.value = []
+  currentPage.value = 1
+  updateList()
+}, {immediate: true})
 
 const rowClick = function (row) {
   router.push("/detail/" + row.id)
@@ -219,7 +214,7 @@ const del = function () {
     return;
   }
   let ids = rows.map(e => e.id);
-  let groupTag = JSON.parse(tag)
+  let groupTag = JSON.parse(tag.value)
 
   ElMessageBox.confirm(lang.del_email_confirm, 'Warning', {
     confirmButtonText: 'OK', cancelButtonText: 'Cancel', type: 'warning'
@@ -235,15 +230,8 @@ const del = function () {
   }).catch(()=>{})
 }
 
-const rowStyle = function () {
-  return {'cursor': 'pointer'}
-}
+const mailRowClass = ({row}) => row.is_read ? '' : 'is-unread'
 
-const pageChange = function (p) {
-  http.post("/api/email/list", {tag: tag, page_size: 15, current_page: p}).then(res => {
-    data.value = res.data.list || []
-  })
-}
 </script>
 
 <style scoped>
@@ -344,7 +332,12 @@ const pageChange = function (p) {
 }
 
 .modern-mail-table :deep(tr) {
+  cursor: pointer;
   transition: all 0.2s var(--pm-ease-out);
+}
+
+.modern-mail-table :deep(tr.is-unread > td) {
+  background-color: color-mix(in srgb, var(--pm-primary-color) 7%, transparent);
 }
 
 .modern-mail-table :deep(tr:hover > td) {
@@ -359,6 +352,10 @@ const pageChange = function (p) {
   display: flex;
   justify-content: center;
   align-items: center;
+}
+
+.unread-dot {
+  display: flex;
 }
 
 .mail-row-content {
@@ -378,8 +375,8 @@ const pageChange = function (p) {
 .mail-sender {
   width: 172px;
   min-width: 172px;
-  font-weight: 600;
-  color: var(--pm-text-primary);
+  font-weight: 500;
+  color: var(--pm-text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -393,7 +390,7 @@ const pageChange = function (p) {
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: 500;
-  color: #222;
+  color: var(--pm-text-secondary);
 }
 
 .mail-snippet {
@@ -402,7 +399,7 @@ const pageChange = function (p) {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: #999;
+  color: var(--pm-text-secondary);
 }
 
 .mail-meta {
@@ -419,12 +416,11 @@ const pageChange = function (p) {
 
 .is-unread .mail-sender,
 .is-unread .mail-subject {
-  font-weight: 700;
   color: var(--pm-text-primary);
+  font-weight: 700;
 }
 
 .is-unread .mail-date {
-  color: var(--pm-primary-color);
   font-weight: 700;
 }
 

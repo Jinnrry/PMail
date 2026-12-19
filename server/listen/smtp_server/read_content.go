@@ -133,13 +133,7 @@ func (s *Session) Data(r io.Reader) error {
 		if email.MessageId > 0 {
 			log.WithContext(ctx).Debugf("开始执行邮件规则！")
 			for _, user := range users {
-				// 执行邮件规则
-				rs := rule.GetAllRules(ctx, user.ID)
-				for _, r := range rs {
-					if rule.MatchRule(ctx, r, email) {
-						rule.DoRule(ctx, r, email, user, emailData)
-					}
-				}
+				rule.ApplyRules(ctx, email, user, emailData)
 			}
 		}
 

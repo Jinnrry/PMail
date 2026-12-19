@@ -10,22 +10,34 @@
       <el-input
         v-model="searchQuery"
         :placeholder="lang.search"
-        prefix-icon="Search"
+        @keyup.enter="search"
+        @clear="search"
         clearable
         class="custom-search"
-      />
+      >
+        <template #prefix>
+          <el-button text circle :icon="Search" :aria-label="lang.search" @click="search" />
+        </template>
+      </el-input>
     </div>
     
     <div class="menu-container">
-      <el-menu
-        :default-active="activeGroup"
-        class="sidebar-menu"
-        @select="handleMenuSelect"
+      <el-tree
+        :data="groupStore.tree"
+        node-key="tag"
+        :current-node-key="activeGroup"
+        default-expand-all
+        highlight-current
+        :expand-on-click-node="false"
+        :indent="16"
+        :empty-text="''"
+        class="sidebar-tree"
+        @node-click="selectGroup"
       >
-        <el-menu-item v-for="item in data" :key="item.tag" :index="item.tag">
+        <template #default="{ data: item }">
           <span class="menu-label">{{ item.label }}</span>
-        </el-menu-item>
-      </el-menu>
+        </template>
+      </el-tree>
     </div>
     <div class="sidebar-footer" v-if="isLogin">
       <div class="settings-btn" @click="openSettings">
@@ -38,47 +50,35 @@
 
 <script setup>
 import { useRouter } from "vue-router";
-import { ref, watch, computed } from "vue";
+import { ref, computed, watch } from "vue";
 import useGroupStore from "../stores/group";
 import lang from "../i18n/i18n";
-import { http } from "@/utils/axios";
-import { Setting } from "@element-plus/icons-vue";
+import { Search, Setting } from "@element-plus/icons-vue";
 import { useGlobalStatusStore } from "../stores/useGlobalStatusStore";
 
 const groupStore = useGroupStore();
 const globalStatus = useGlobalStatusStore();
 const isLogin = computed(() => globalStatus.isLogin);
 const router = useRouter();
-const data = ref([]);
-const searchQuery = ref("");
-const activeGroup = ref(groupStore.tag);
+const searchQuery = ref(groupStore.keyword);
+const activeGroup = computed(() => groupStore.tag || groupStore.tree[0]?.tag);
 
-// Keep active menu synced with store
-watch(() => groupStore.tag, (newVal) => {
-  activeGroup.value = newVal;
+groupStore.refresh();
+watch(() => groupStore.keyword, value => {
+  searchQuery.value = value;
 });
 
-http.get("/api/group").then((res) => {
-  if (res.data) {
-    // Attempting to flatten the tree for a simpler premium menu or keep it, el-tree is less beautiful.
-    // For now we assume res.data is an array of items. If it's a tree, we flatten it.
-    let list = [];
-    const traverse = (items) => {
-      items.forEach(node => {
-        list.push(node);
-        if(node.children) traverse(node.children);
-      });
-    }
-    traverse(res.data);
-    data.value = list;
-  }
-});
+const search = () => {
+  groupStore.keyword = searchQuery.value.trim();
+  globalStatus.mobileDrawerVisible = false;
+  router.push({ name: "list" });
+};
 
-const handleMenuSelect = function (index) {
-  const selected = data.value.find(d => d.tag === index);
-  if (selected) {
-    groupStore.name = selected.label;
-    groupStore.tag = selected.tag;
+const selectGroup = function (group) {
+  if (group.tag != null) {
+    searchQuery.value = "";
+    groupStore.select(group);
+    globalStatus.mobileDrawerVisible = false;
     router.push({ name: "list" });
   }
 };
@@ -154,35 +154,37 @@ const openSettings = function () {
   padding: 0 10px;
 }
 
-.sidebar-menu {
-  border-right: none;
+.sidebar-tree {
+  --el-tree-node-hover-bg-color: var(--pm-bg-hover);
+  --el-tree-text-color: var(--pm-text-secondary);
   background: transparent;
 }
 
-.sidebar-menu :deep(.el-menu-item) {
-  height: 42px;
-  line-height: 42px;
+.sidebar-tree :deep(.el-tree-node__content) {
+  height: auto;
+  min-height: 42px;
   border-radius: 999px;
   margin-bottom: 4px;
-  color: var(--pm-text-secondary);
   font-weight: 500;
-  transition: transform 0.2s var(--pm-ease-out), background-color 0.2s;
 }
 
-.sidebar-menu :deep(.el-menu-item:hover) {
-  background-color: var(--pm-bg-hover);
-  color: var(--pm-text-primary);
-  transform: translateX(2px);
-}
-
-.sidebar-menu :deep(.el-menu-item.is-active) {
+.sidebar-tree :deep(.el-tree-node.is-current > .el-tree-node__content) {
   background: linear-gradient(90deg, #eaf3ff 0%, #f2f7ff 100%);
   color: var(--pm-primary-color);
   font-weight: 600;
 }
 
+.sidebar-tree :deep(.el-tree-node:focus-visible > .el-tree-node__content) {
+  outline: 2px solid var(--pm-primary-color);
+  outline-offset: -2px;
+}
+
 .menu-label {
+  padding: 8px 12px 8px 0;
   font-size: 14px;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .sidebar-footer {

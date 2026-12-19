@@ -30,7 +30,7 @@ func getList(ctx *context.Context, tagInfo dto.SearchTag, keyword string, pop3Li
 
 	_, err = db.Instance.SQL(totalSQL, totalParams...).Get(&total)
 	if err != nil {
-		log.WithContext(ctx).Errorf("SQL ERROR: %s ,Error:%s", querySQL, err)
+		log.WithContext(ctx).Errorf("SQL ERROR: %s ,Error:%s", totalSQL, err)
 	}
 
 	return emailList, total
@@ -94,6 +94,10 @@ func genSQL(ctx *context.Context, count bool, tagInfo dto.SearchTag, keyword str
 	if keyword != "" {
 		sql += " and (subject like ? or text like ? )"
 		sqlParams = append(sqlParams, "%"+keyword+"%", "%"+keyword+"%")
+	}
+
+	if count {
+		return sql, sqlParams
 	}
 
 	if limit == 0 {

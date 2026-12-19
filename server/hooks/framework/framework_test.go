@@ -2,6 +2,7 @@ package framework
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/Jinnrry/pmail/dto/parsemail"
@@ -62,5 +63,26 @@ func TestOlderPluginEmailShapeIgnoresAuthentication(t *testing.T) {
 	}
 	if oldDTO.Email == nil || oldDTO.Email.Subject != "兼容性测试" {
 		t.Fatalf("旧插件结构读取到的邮件不正确：%+v", oldDTO.Email)
+	}
+}
+
+func TestDeliveryErrorsRoundTrip(t *testing.T) {
+	dto := HookDTO{ErrMap: map[string]error{"failed": errors.New("mailbox unavailable"), "success": nil}}
+	body, err := json.Marshal(dto)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded HookDTO
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if failure := decoded.ErrMap["failed"]; failure == nil || failure.Error() != "mailbox unavailable" {
+		t.Fatalf("unexpected delivery error: %v", failure)
+	}
+	if success, ok := decoded.ErrMap["success"]; !ok || success != nil {
+		t.Fatalf("expected a successful delivery, got %v", decoded.ErrMap)
+	}
+	if err := json.Unmarshal([]byte(`{"ErrMap":{"failed":{}}}`), &decoded); err != nil || decoded.ErrMap["failed"] == nil {
+		t.Fatalf("could not decode a legacy delivery failure: %v", err)
 	}
 }
