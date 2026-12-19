@@ -122,7 +122,7 @@ import {useRoute, useRouter} from 'vue-router';
 import {http} from "@/utils/axios";
 import useGroupStore from '../stores/group'
 import {useGlobalStatusStore} from "@/stores/useGlobalStatusStore";
-import {buildReplyDraft} from '@/utils/reply';
+import {buildReplyDraft, getSenderIdentity} from '@/utils/reply';
 
 const route = useRoute();
 const router = useRouter();
@@ -168,31 +168,6 @@ const ruleForm = reactive({
 })
 const fileList = reactive([]);
 
-const applyUserSender = function (userInfos = {}) {
-  const rawAccount = String(userInfos.account || '').trim()
-  const atIdx = rawAccount.indexOf('@')
-  const prefix = atIdx >= 0 ? rawAccount.slice(0, atIdx) : rawAccount
-  const accountDomain = atIdx >= 0 ? rawAccount.slice(atIdx + 1) : ''
-  const domains = Array.isArray(userInfos.domains) && userInfos.domains.length > 0
-    ? userInfos.domains
-    : (accountDomain ? [accountDomain] : [])
-  const matchedDomain = accountDomain
-    ? domains.find((d) => String(d).toLowerCase() === accountDomain.toLowerCase()) || domains[0] || accountDomain
-    : (domains[0] || '')
-
-  ruleForm.sender = prefix
-  ruleForm.domains = domains
-  ruleForm.pickDomain = matchedDomain
-  ruleForm.nickName = userInfos.name || ''
-}
-
-const init = function () {
-    if ( Object.keys(globalStatus.userInfos)==0 || globalStatus.userInfos === null || globalStatus.userInfos == undefined ){
-      globalStatus.init(()=>{
-        applyUserSender(globalStatus.userInfos)
-      })
-    }else{
-      applyUserSender(globalStatus.userInfos)
 const ensureUserInfos = () => {
   if (globalStatus.userInfos && Object.keys(globalStatus.userInfos).length > 0) {
     return Promise.resolve(globalStatus.userInfos)
@@ -204,9 +179,10 @@ const ensureUserInfos = () => {
 
 const applyDefaultSender = () => {
   const userInfos = globalStatus.userInfos || {}
-  ruleForm.sender = userInfos.account || ''
-  ruleForm.domains = userInfos.domains || []
-  ruleForm.pickDomain = ruleForm.domains[0] || ''
+  const {prefix, domains} = getSenderIdentity(userInfos)
+  ruleForm.sender = prefix
+  ruleForm.domains = domains
+  ruleForm.pickDomain = domains[0] || ''
   ruleForm.nickName = userInfos.name || ''
 }
 
@@ -226,7 +202,6 @@ const resetDraft = () => {
   inReplyTo.value = ''
   syncEditorHtml('<p><br></p>')
   fileList.splice(0, fileList.length)
-  applyDefaultSender()
 }
 
 let loadSeq = 0

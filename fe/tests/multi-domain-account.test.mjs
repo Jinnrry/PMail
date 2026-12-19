@@ -278,21 +278,15 @@ test('user management creates domain-scoped account and displays domain validati
   })
 
   await page.goto(origin + '/#/list')
-  await page.waitForSelector('.settings-btn', {visible: true})
-  await page.click('.settings-btn')
+  await page.locator('.settings-btn').click()
 
-  await page.waitForSelector('.settings-drawer .el-tabs__item', {visible: true})
-  const tabClicked = await page.evaluate(() => {
+  const userTab = await page.waitForFunction(() => {
     const tabs = Array.from(document.querySelectorAll('.settings-drawer .el-tabs__item'))
-    const target = tabs.find(el => /user management|用户管理/i.test(el.textContent || ''))
-    if (!target) return false
-    target.click()
-    return true
+    return tabs.find(el => /user management|用户管理/i.test(el.textContent || '') && el.offsetWidth > 0)
   })
-  assert.equal(tabClicked, true)
+  await userTab.evaluate(tab => tab.click())
 
-  await page.waitForSelector('.new-btn', {visible: true})
-  await page.click('.new-btn')
+  await page.locator('.new-btn').click()
   await page.waitForSelector('.premium-dialog', {visible: true})
 
   const inputs = await page.$$('.premium-dialog input')
@@ -301,7 +295,8 @@ test('user management creates domain-scoped account and displays domain validati
   await inputs[1].type('Support')
   await inputs[2].type('pass1234')
 
-  await page.click('.premium-dialog .dialog-footer .el-button--primary')
+  const confirm = page.locator('.premium-dialog .dialog-footer .el-button--primary')
+  await confirm.click()
   await page.waitForSelector('.el-notification__content', {visible: true})
   const errText = await page.$eval('.el-notification__content', el => el.textContent.trim())
   assert.equal(errText, 'domain is not managed')
@@ -313,9 +308,7 @@ test('user management creates domain-scoped account and displays domain validati
   await page.keyboard.up('Control')
   await page.keyboard.press('Backspace')
   await inputs[0].type('support@pansoo.net')
-  await page.evaluate(() => {
-    document.querySelector('.premium-dialog .dialog-footer .el-button--primary')?.click()
-  })
+  await confirm.click()
 
   await page.waitForFunction(() =>
     Array.from(document.querySelectorAll('.modern-table')).some(el => el.textContent?.includes('support@pansoo.net'))

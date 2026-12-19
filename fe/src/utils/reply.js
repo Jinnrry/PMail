@@ -69,18 +69,23 @@ function splitManagedAddress(rawEmail, domainMap) {
   };
 }
 
-function pickReplySender(detail, { tos, ccs, bccs, primaryToLowerSet }, currentUser) {
-  if (!currentUser || !Array.isArray(currentUser.domains) || currentUser.domains.length === 0) {
-    return null;
-  }
+export function getSenderIdentity(user) {
+  const [prefix, boundDomain] = String(user?.account || '').trim().split('@');
+  const domains = Array.isArray(user?.domains) ? user.domains.filter(Boolean) : [];
+  const isAdmin = Boolean(user?.is_admin);
+  if (!boundDomain) return { prefix, domains, isAdmin };
+
+  const domain = domains.find(d => d.toLowerCase() === boundDomain.toLowerCase());
+  return { prefix, domains: [domain || boundDomain], isAdmin };
+}
+
+function pickReplySender(detail, { tos, ccs, bccs, primaryToLowerSet }, identity) {
+  const { prefix: account, domains, isAdmin } = identity;
+  if (!domains.length) return null;
   const domainMap = new Map(
-    currentUser.domains
-      .filter(Boolean)
-      .map((domain) => [String(domain).toLowerCase(), String(domain)])
+    domains.map(domain => [domain.toLowerCase(), domain])
   );
-  const account = String(currentUser.account || '').trim();
   const accountLower = account.toLowerCase();
-  const isAdmin = Boolean(currentUser.is_admin);
 
   if (Number(detail.type) === 1) {
     const fromMatch = splitManagedAddress(detail.from_address, domainMap);
@@ -131,14 +136,10 @@ export function getReplyTargets(detail, currentUser = null) {
   const bccs = parseAddressList(detail.bcc);
   const replyTos = parseAddressList(detail.reply_to);
 
-  const selfEmails = new Set();
-  if (currentUser && currentUser.account && Array.isArray(currentUser.domains)) {
-    for (const domain of currentUser.domains) {
-      if (domain) {
-        selfEmails.add(`${currentUser.account}@${domain}`.toLowerCase());
-      }
-    }
-  }
+  const identity = getSenderIdentity(currentUser);
+  const selfEmails = new Set(
+    identity.domains.map(domain => `${identity.prefix}@${domain}`.toLowerCase())
+  );
 
   let primaryCandidates = [];
   if (Number(detail.type) === 1) {
@@ -151,7 +152,7 @@ export function getReplyTargets(detail, currentUser = null) {
 
   const to = dedupeEmails(primaryCandidates);
   const primaryToLowerSet = new Set(to.map((email) => email.toLowerCase()));
-  const replySender = pickReplySender(detail, { tos, ccs, bccs, primaryToLowerSet }, currentUser);
+  const replySender = pickReplySender(detail, { tos, ccs, bccs, primaryToLowerSet }, identity);
   if (replySender) {
     selfEmails.add(`${replySender.sender}@${replySender.pickDomain}`.toLowerCase());
   }
