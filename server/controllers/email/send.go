@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/cast"
 	"io"
 	"net/http"
+	"net/textproto"
 	"strings"
 	"time"
 )
@@ -36,6 +37,8 @@ type sendRequest struct {
 	Sender      user         `json:"sender"` // override From as SMTP envelope sender (optional)
 	ReadReceipt []string     `json:"read_receipt"`
 	Attachments []attachment `json:"attrs"`
+	InReplyTo   string       `json:"in_reply_to"`
+	References  []string     `json:"references"`
 }
 
 type user struct {
@@ -150,6 +153,7 @@ func Send(ctx *context.Context, w http.ResponseWriter, req *http.Request) {
 	e.Text = []byte(reqData.Text)
 	e.HTML = []byte(reqData.HTML)
 	e.Subject = reqData.Subject
+	applyReplyHeaders(e, reqData.InReplyTo, reqData.References)
 	for _, att := range reqData.Attachments {
 		att.Data = strings.TrimPrefix(att.Data, "data:")
 		infos := strings.Split(att.Data, ";")
@@ -263,6 +267,34 @@ func Send(ctx *context.Context, w http.ResponseWriter, req *http.Request) {
 	}, nil)
 
 	response.NewSuccessResponse(i18n.GetText(ctx.Lang, "succ")).FPrint(w)
+}
+
+func applyReplyHeaders(e *parsemail.Email, inReplyTo string, references []string) {
+	if e == nil {
+		return
+	}
+	formattedInReplyTo := parsemail.FormatMessageID(inReplyTo)
+	var refTokens []string
+	for _, ref := range references {
+		if formatted := parsemail.FormatMessageID(ref); formatted != "" && !array.InArray(formatted, refTokens) {
+			refTokens = append(refTokens, formatted)
+		}
+	}
+	if formattedInReplyTo != "" && !array.InArray(formattedInReplyTo, refTokens) {
+		refTokens = append(refTokens, formattedInReplyTo)
+	}
+	if formattedInReplyTo == "" && len(refTokens) == 0 {
+		return
+	}
+	if e.Headers == nil {
+		e.Headers = textproto.MIMEHeader{}
+	}
+	if formattedInReplyTo != "" {
+		e.Headers.Set("In-Reply-To", formattedInReplyTo)
+	}
+	if len(refTokens) > 0 {
+		e.Headers.Set("References", strings.Join(refTokens, " "))
+	}
 }
 
 func json2string(d any) string {
