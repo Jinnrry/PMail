@@ -10,7 +10,7 @@
                     data[item.name] = item.value;
                 });
                 let jsonData = JSON.stringify(data);
-                console.log(jsonData);
+
 
                 $.post("/api/plugin/settings/SpamBlock/save", jsonData, function (data) {
                     alert(data)
@@ -41,6 +41,14 @@
                    step=".01" max="100" min="0" placeholder="识别阈值，值越低过滤越严格，越容易误判">
         </div>
 
+        <div>
+            <label for="modelVersion">模型输入</label>
+            <select id="modelVersion" name="modelVersion">
+                <option value="v1">v1 主题和正文（旧模型）</option>
+                <option value="v2" %s>v2 脱敏文本、域名和统计信息</option>
+            </select>
+            <p>请与服务端模型版本保持一致。v2 的最高分至少为 33.33，旧版默认阈值 20 无法过滤低置信度结果。请先离线核对阈值，诈骗类命中会标记删除。</p>
+        </div>
         <input id="submit" type="button" value="Submit"/>
 
     </form>
