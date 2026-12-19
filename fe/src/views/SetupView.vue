@@ -408,7 +408,7 @@ const checkStatus = () => {
         checkStatus()
       }, 1000);
     } else {
-      if (sslSettings.type === 1) {
+      if (sslSettings.type === "1") {
         window.location.href = "http://" + domainSettings.web_domain;
       } else {
         window.location.href = "https://" + domainSettings.web_domain;
