@@ -61,6 +61,8 @@ func router(mux *http.ServeMux) {
 	mux.HandleFunc("/api/plugin/settings/", contextIterceptor(controllers.SettingsHtml))
 	mux.HandleFunc("/api/plugin/list", contextIterceptor(controllers.GetPluginList))
 	mux.HandleFunc("/api/domain/dns", contextIterceptor(controllers.GetDNSRecords))
+	mux.HandleFunc("/api/domain/dodomain", contextIterceptor(controllers.DodomainStatus))
+	mux.HandleFunc("/api/domain/dodomain/connect", contextIterceptor(controllers.DodomainConnect))
 }
 
 func HttpStart() {
