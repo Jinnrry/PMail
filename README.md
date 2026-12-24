@@ -93,6 +93,7 @@ use [https://email-spam-tester.com/](https://email-spam-tester.com/), which is f
   "httpPort": 80, // http port . default 80
   "httpsPort": 443, // https port . default 443
   "spamFilterLevel": 0,// Spam Filtering Levels: 0: No filtering. 1: Filter when both SPF and DKIM fail (in the absence of valid recipient filtering). 2: Filter when SPF check fails (in the absence of valid recipient filtering).  3: Filter when DKIM check fails (in the absence of valid recipient filtering)
+  "dodomainSecretKey": "", // optional, secret key of a doDomain app (dodomain.io), adds an "Add with doDomain" button to the DNS records page of the admin settings
   "isInit": true // If false, it will enter the bootstrap process.
 }
 ```
