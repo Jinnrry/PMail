@@ -2,9 +2,15 @@
   <div class="dns-settings">
     <div class="settings-header">
       <p class="settings-desc">{{ lang.dns_desc }}</p>
+      <p v-if="dodomainEnabled" class="settings-desc">{{ lang.dodomain_desc }}</p>
     </div>
     <div v-for="(records, domain) in dnsInfos" :key="domain" class="domain-block">
-      <h4>{{ domain }}</h4>
+      <div class="domain-title">
+        <h4>{{ domain }}</h4>
+        <el-button v-if="dodomainEnabled" size="small" :loading="connecting === domain" @click="connect(domain)">
+          {{ lang.dodomain_button }}
+        </el-button>
+      </div>
       <DNSRecordTable :records="records" />
     </div>
   </div>
@@ -18,6 +24,8 @@ import { http } from '@/utils/axios'
 import DNSRecordTable from '@/components/DNSRecordTable.vue'
 
 const dnsInfos = ref({})
+const dodomainEnabled = ref(false)
+const connecting = ref('')
 
 onMounted(() => {
   http.post('/api/domain/dns', {}).then((res) => {
@@ -27,7 +35,26 @@ onMounted(() => {
     }
     dnsInfos.value = res.data
   })
+  http.post('/api/domain/dodomain', {}).then((res) => {
+    dodomainEnabled.value = res.errorNo === 0 && res.data?.enabled === true
+  })
 })
+
+const connect = (domain) => {
+  connecting.value = domain
+  http
+    .post('/api/domain/dodomain/connect', { domain, returnUrl: window.location.href })
+    .then((res) => {
+      if (res.errorNo !== 0) {
+        ElNotification({ title: lang.fail, message: res.errorMsg, type: 'error' })
+        return
+      }
+      window.location.href = res.data.url
+    })
+    .finally(() => {
+      connecting.value = ''
+    })
+}
 </script>
 
 <style scoped>
@@ -41,6 +68,10 @@ onMounted(() => {
   margin: 0;
 }
 
+.settings-desc + .settings-desc {
+  margin-top: 8px;
+}
+
 .settings-header {
   margin-top: 8px;
 }
@@ -49,10 +80,18 @@ onMounted(() => {
   margin-bottom: 24px;
 }
 
-.domain-block h4 {
+.domain-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 10px 0;
+}
+
+.domain-title h4 {
   font-size: 15px;
   font-weight: 600;
   color: var(--pm-text-primary);
-  margin: 0 0 10px 0;
+  margin: 0;
 }
 </style>

@@ -66,7 +66,11 @@ func Init(serverVersion string) {
 		// imap server start
 		go imap_server.StarTLS()
 
-		configStr, _ := json.Marshal(config.Instance)
+		logged := *config.Instance
+		if logged.DodomainSecretKey != "" {
+			logged.DodomainSecretKey = "***"
+		}
+		configStr, _ := json.Marshal(logged)
 		log.Warnf("Config File Info:  %s", configStr)
 
 		select {
